@@ -211,6 +211,8 @@ WindowManager::WindowManager(const Args &appArgs_, const Paths &paths,
     this->updateWordTypeMaskListener.add(settings.showBadgesWydios);
     this->updateWordTypeMaskListener.add(settings.showBadgesBadgeHQ);
     this->updateWordTypeMaskListener.add(settings.showBadgesStreamNook);
+    this->updateWordTypeMaskListener.add(settings.showBadgesJilTV);
+    this->updateWordTypeMaskListener.add(settings.showBadgesChatlee);
     this->updateWordTypeMaskListener.add(settings.showBadgesBttv);
     this->updateWordTypeMaskListener.add(settings.showBadgesSevenTV);
     this->updateWordTypeMaskListener.add(settings.showBadgesHomiesSupporter);
@@ -403,6 +405,8 @@ void WindowManager::updateWordTypeMask()
     flags.set(settings->showBadgesWydios ? MEF::BadgeWydios : MEF::None);
     flags.set(settings->showBadgesBadgeHQ ? MEF::BadgeBadgeHQ : MEF::None);
     flags.set(settings->showBadgesStreamNook ? MEF::BadgeStreamNook : MEF::None);
+    flags.set(settings->showBadgesJilTV ? MEF::BadgeJilTV : MEF::None);
+    flags.set(settings->showBadgesChatlee ? MEF::BadgeChatlee : MEF::None);
     flags.set(settings->showBadgesBttv ? MEF::BadgeBttv : MEF::None);
     flags.set(settings->showBadgesSevenTV ? MEF::BadgeSevenTV : MEF::None);
     flags.set(settings->showBadgesHomiesSupporter.getValue()

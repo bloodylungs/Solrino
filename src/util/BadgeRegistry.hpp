@@ -2,6 +2,7 @@
 
 #include "common/Aliases.hpp"
 
+#include <pajlada/signals/signal.hpp>
 #include <QJsonObject>
 
 #include <shared_mutex>
@@ -22,6 +23,9 @@ using EmotePtr = std::shared_ptr<const Emote>;
 class BadgeRegistry
 {
 public:
+    /// Someone got or lost a badge. Can fire on any thread.
+    pajlada::Signals::NoArgSignal badgesChanged;
+
     virtual ~BadgeRegistry() = default;
 
     std::optional<EmotePtr> getBadge(const UserId &id) const;

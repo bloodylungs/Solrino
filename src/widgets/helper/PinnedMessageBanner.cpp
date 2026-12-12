@@ -211,6 +211,8 @@ namespace {
         setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeJilChat);
         setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeWydios);
         setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeBadgeHQ);
+        setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeJilTV);
+        setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeChatlee);
         setPinnedBadgeFlag(flags, wordFlags,
                            MessageElementFlag::BadgeHomiesSupporter);
         setPinnedBadgeFlag(flags, wordFlags,

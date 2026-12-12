@@ -56,6 +56,40 @@ public:
     }
 
     /**
+     * @brief Drops the oldest items, keeping the newest `keep`
+     *
+     * @return how many were dropped
+     */
+    size_t trimFront(size_t keep)
+    {
+        std::unique_lock lock(this->mutex_);
+        if (this->buffer_.size() <= keep)
+        {
+            return 0;
+        }
+        const auto dropped = this->buffer_.size() - keep;
+        this->buffer_.erase_begin(dropped);
+        return dropped;
+    }
+
+    /**
+     * @brief Makes room for more items, keeping the ones already there
+     */
+    void growLimit(size_t limit)
+    {
+        std::unique_lock lock(this->mutex_);
+        if (limit <= this->limit_)
+        {
+            return;
+        }
+        this->limit_ = limit;
+        if (this->buffer_.capacity() != 0)
+        {
+            this->buffer_.set_capacity(limit);
+        }
+    }
+
+    /**
      * @brief Return true if the buffer is empty
      */
     [[nodiscard]] bool empty() const
@@ -552,7 +586,7 @@ public:
 private:
     mutable std::shared_mutex mutex_;
 
-    const size_t limit_;
+    size_t limit_;
     boost::circular_buffer<T> buffer_;
 };
 

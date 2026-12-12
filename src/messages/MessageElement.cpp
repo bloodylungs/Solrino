@@ -328,6 +328,7 @@ void MessageElement::cloneFrom(const MessageElement &source)
     this->flags_ = source.flags_;
     this->trailingSpace = source.trailingSpace;
     this->hasTooltipOverride_ = source.hasTooltipOverride_;
+    this->struckOut_ = source.struckOut_;
     this->exhaustiveFlags = source.exhaustiveFlags;
 }
 

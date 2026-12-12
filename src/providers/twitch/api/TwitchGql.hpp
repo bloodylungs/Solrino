@@ -339,6 +339,9 @@ struct GqlChannelPointReward {
     bool isEnabled = false;
     bool isInStock = false;
     bool isUserInputRequired = false;
+    /// Only so many per stream (or per person per stream), so it can't be
+    /// redeemed twice by accident
+    bool limitedPerStream = false;
 };
 
 struct GqlChannelPointRewards {

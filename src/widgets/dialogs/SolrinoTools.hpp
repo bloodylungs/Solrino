@@ -40,7 +40,8 @@ void shareWatchStreakIn(const ChannelPtr &channel, const QString &message);
 /// Someone raided this channel. For mods and the broadcaster, with the
 /// setting on, sends the shoutout command after a short wait, unless someone
 /// else shouts them out first.
-void shoutoutRaider(const ChannelPtr &channel, const QString &raiderLogin);
+void shoutoutRaider(const ChannelPtr &channel, const QString &raiderLogin,
+                    int viewers);
 
 /// In channels where you're the streamer or a mod, posts each new unban
 /// request in chat with the person's message and a link to the inbox.

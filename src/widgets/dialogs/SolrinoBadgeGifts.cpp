@@ -19,6 +19,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFont>
+#include <pajlada/signals/signalholder.hpp>
 #include <QGuiApplication>
 #include <QEnterEvent>
 #include <QMouseEvent>
@@ -563,6 +564,16 @@ void startBadgeGifts()
     QTimer::singleShot(FIRST_CHECK_MS, qApp, [] {
         checkForGift();
     });
+    // A new badge shows straight away instead of at the next 5 second check
+    if (auto *provider = getApp()->getMoltorinoSupporterBadges())
+    {
+        static pajlada::Signals::SignalHolder holder;
+        holder.managedConnect(provider->badgesUpdated, [] {
+            QTimer::singleShot(300, qApp, [] {
+                checkForGift();
+            });
+        });
+    }
     auto *timer = new QTimer(qApp);
     timer->setInterval(CHECK_MS);
     QObject::connect(timer, &QTimer::timeout, qApp, [] {

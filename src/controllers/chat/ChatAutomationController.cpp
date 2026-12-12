@@ -383,6 +383,8 @@ chatterino::ChatAutomation Deserialize<chatterino::ChatAutomation>::get(
     rj::getSafe(value, "useBotBadge", rule.useBotBadge);
     rj::getSafe(value, "caseSensitive", rule.caseSensitive);
     rj::getSafe(value, "includeCaught", rule.includeCaught);
+    rj::getSafe(value, "skipModerators", rule.skipModerators);
+    rj::getSafe(value, "skipVips", rule.skipVips);
     rj::getSafe(value, "randomResponse", rule.randomResponse);
     rj::getSafe(value, "use12HourTime", rule.use12HourTime);
     rj::getSafe(value, "timeFormat", rule.timeFormat);
@@ -1176,6 +1178,16 @@ QString ChatAutomationController::conditionFailure(
     if (rule.ignoredUsers.contains(message.loginName, Qt::CaseInsensitive))
     {
         return QStringLiteral("This username is in the ignored list.");
+    }
+    if (rule.skipModerators &&
+        (hasBadge(message, u"moderator") || hasBadge(message, u"lead_moderator") ||
+         hasBadge(message, u"broadcaster")))
+    {
+        return QStringLiteral("This rule skips moderators and the streamer.");
+    }
+    if (rule.skipVips && hasBadge(message, u"vip"))
+    {
+        return QStringLiteral("This rule skips VIPs.");
     }
     if (!audienceAllows(rule, message))
     {

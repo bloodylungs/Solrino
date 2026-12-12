@@ -239,6 +239,26 @@ void Channel::disableAllMessages()
     }
 }
 
+size_t Channel::messageLimit() const
+{
+    return this->messages_.limit();
+}
+
+void Channel::growMessageLimit(size_t limit)
+{
+    this->messages_.growLimit(limit);
+}
+
+size_t Channel::trimToNewest(size_t keep)
+{
+    const auto dropped = this->messages_.trimFront(keep);
+    if (dropped != 0)
+    {
+        this->messagesTrimmed.invoke();
+    }
+    return dropped;
+}
+
 void Channel::addMessagesAtStart(const std::vector<MessagePtr> &_messages)
 {
     RecursionGuard g{&this->recursionCount_};

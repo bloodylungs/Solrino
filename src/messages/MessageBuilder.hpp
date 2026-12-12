@@ -219,6 +219,13 @@ public:
 
     static MessagePtrMut makeMissingScopesMessage(const QString &missingScopes);
 
+    /// A copy of a chat message with its Solrino, 7TV, BTTV and other app
+    /// badges looked up again, for when someone gets, loses or changes a
+    /// badge. Twitch and FFZ badges stay as they came. Returns nullptr when
+    /// nothing changed, or for messages it can't redo.
+    static MessagePtrMut withFreshBadges(const MessagePtr &message,
+                                         bool senderIsCurrentUser);
+
     static MessagePtrMut makeClearChatMessage(const QDateTime &now,
                                               const QString &actor,
                                               const QString &channelName,
@@ -295,6 +302,8 @@ private:
     void appendWydiosBadges(const QString &userID);
     void appendBadgeHQBadges(const QString &userID);
     void appendStreamNookBadges(const QString &userID);
+    void appendJilTVBadge(const QString &channelName, const QString &login);
+    void appendChatleeBadge(const QString &userID);
     void appendBttvBadges(const QString &userID);
     void appendSeventvBadges(const QString &userID);
     void appendHomiesBadges(const QString &userID, bool senderIsCurrentUser);

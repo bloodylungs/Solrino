@@ -8,6 +8,7 @@
 #include "controllers/accounts/AccountController.hpp"
 #include "controllers/completion/sources/Helpers.hpp"
 #include "controllers/emotes/EmoteController.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/bttv/BttvEmotes.hpp"
 #include "providers/emoji/Emojis.hpp"
 #include "providers/ffz/FfzEmotes.hpp"
@@ -192,6 +193,7 @@ void EmoteSource::initializeFromChannel(const Channel *channel)
             {
                 addEmotes(emotes, *seventv, "Channel 7TV");
             }
+            addEmotes(emotes, *tc->jilTVEmotes(), "Channel JilTV");
         }
     }
 
@@ -220,6 +222,11 @@ void EmoteSource::initializeFromChannel(const Channel *channel)
     if (channel->isTikTokChannel())
     {
         addEmotes(emotes, *tikTokBuiltinEmotes(), "TikTok Emoji");
+    }
+
+    if (channel->isTwitchChannel())
+    {
+        addEmotes(emotes, *JilTV::instance().globalEmotes(), "Global JilTV");
     }
 
     if (channel->isTwitchOrKickChannel())

@@ -12,6 +12,10 @@
 #    include <Windows.h>
 #    include <dpapi.h>
 // clang-format on
+#elif defined(Q_OS_MACOS)
+#    include <Security/Security.h>
+
+#    include <mutex>
 #endif
 
 namespace chatterino::solrino::crypto {
@@ -321,6 +325,86 @@ QByteArray sha256(const QByteArray &data)
     return out;
 }
 
+#ifdef Q_OS_MACOS
+namespace {
+
+/// Files locked with the Keychain key start with this, so files saved before
+/// the Mac kept them locked can still be read once
+const QByteArray LOCKED_MARK = QByteArrayLiteral("SLK1");
+
+/// A random key kept in this Mac user's Keychain, made the first time it's
+/// needed. Empty if the Keychain can't be used.
+QByteArray keychainKey()
+{
+    static std::mutex lock;
+    static QByteArray cached;
+    std::lock_guard guard(lock);
+    if (!cached.isEmpty())
+    {
+        return cached;
+    }
+
+    const void *queryKeys[] = {kSecClass, kSecAttrService, kSecAttrAccount,
+                               kSecReturnData, kSecMatchLimit};
+    const void *queryValues[] = {kSecClassGenericPassword,
+                                 CFSTR("app.solrino.solrino"),
+                                 CFSTR("messages-key"), kCFBooleanTrue,
+                                 kSecMatchLimitOne};
+    CFDictionaryRef query = CFDictionaryCreate(
+        nullptr, queryKeys, queryValues, 5, &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks);
+    CFTypeRef found = nullptr;
+    const OSStatus status = SecItemCopyMatching(query, &found);
+    CFRelease(query);
+
+    if (status == errSecSuccess && found != nullptr)
+    {
+        auto *data = static_cast<CFDataRef>(found);
+        if (CFDataGetLength(data) == KEY_BYTES)
+        {
+            cached = QByteArray(
+                reinterpret_cast<const char *>(CFDataGetBytePtr(data)),
+                KEY_BYTES);
+        }
+        CFRelease(found);
+        return cached;
+    }
+    if (found != nullptr)
+    {
+        CFRelease(found);
+    }
+    if (status != errSecItemNotFound)
+    {
+        return {};
+    }
+
+    // First time on this Mac: make the key and keep it in the Keychain
+    const auto key = randomBytes(KEY_BYTES);
+    CFDataRef value = CFDataCreate(
+        nullptr, reinterpret_cast<const UInt8 *>(key.constData()), KEY_BYTES);
+    const void *addKeys[] = {kSecClass, kSecAttrService, kSecAttrAccount,
+                             kSecValueData, kSecAttrAccessible, kSecAttrLabel};
+    const void *addValues[] = {kSecClassGenericPassword,
+                               CFSTR("app.solrino.solrino"),
+                               CFSTR("messages-key"), value,
+                               kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                               CFSTR("Solrino messages")};
+    CFDictionaryRef add = CFDictionaryCreate(
+        nullptr, addKeys, addValues, 6, &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks);
+    const OSStatus added = SecItemAdd(add, nullptr);
+    CFRelease(add);
+    CFRelease(value);
+    if (added == errSecSuccess)
+    {
+        cached = key;
+    }
+    return cached;
+}
+
+}  // namespace
+#endif
+
 QByteArray protectForThisUser(const QByteArray &data)
 {
 #ifdef Q_OS_WIN
@@ -336,6 +420,19 @@ QByteArray protectForThisUser(const QByteArray &data)
         return result;
     }
     return {};
+#elif defined(Q_OS_MACOS)
+    const auto key = keychainKey();
+    if (key.isEmpty())
+    {
+        return {};
+    }
+    const auto nonce = randomBytes(NONCE_BYTES);
+    const auto sealed = seal(key, nonce, LOCKED_MARK, data);
+    if (!sealed)
+    {
+        return {};
+    }
+    return LOCKED_MARK + nonce + *sealed;
 #else
     return data;
 #endif
@@ -357,6 +454,21 @@ std::optional<QByteArray> unprotectForThisUser(const QByteArray &data)
     SecureZeroMemory(out.pbData, out.cbData);
     LocalFree(out.pbData);
     return result;
+#elif defined(Q_OS_MACOS)
+    if (!data.startsWith(LOCKED_MARK))
+    {
+        // Saved before the Mac kept files locked: read it once, and it's
+        // locked the next time it's saved
+        return data;
+    }
+    const auto key = keychainKey();
+    if (key.isEmpty() ||
+        data.size() < LOCKED_MARK.size() + NONCE_BYTES + TAG_BYTES)
+    {
+        return std::nullopt;
+    }
+    return open(key, data.mid(LOCKED_MARK.size(), NONCE_BYTES), LOCKED_MARK,
+                data.mid(LOCKED_MARK.size() + NONCE_BYTES));
 #else
     return data;
 #endif

@@ -51,9 +51,11 @@ QByteArray randomBytes(int count);
 
 QByteArray sha256(const QByteArray &data);
 
-/// Data saved to disk is locked to this Windows user, so copying the file to
-/// another account or computer doesn't let anyone read it. On other systems
-/// the data is returned unchanged and the file's permissions protect it.
+/// Data saved to disk is locked to this user, so copying the file to another
+/// account or computer doesn't let anyone read it: on Windows with the user's
+/// Windows login, on a Mac with a key kept in the user's Keychain. On other
+/// systems the data is returned unchanged and the file's permissions protect
+/// it.
 QByteArray protectForThisUser(const QByteArray &data);
 std::optional<QByteArray> unprotectForThisUser(const QByteArray &data);
 

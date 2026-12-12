@@ -553,6 +553,16 @@ Settings::Settings(const Modes &modes, const Args &args,
         this->requestSave();
     }
 
+    // Raid shoutouts were switched off for everyone once. People can turn
+    // them back on in settings.
+    BoolSetting raidShoutoutsReset("/solrino/raids/autoShoutoutResetV1", false);
+    if (!raidShoutoutsReset)
+    {
+        this->solrinoAutoShoutoutRaids = false;
+        raidShoutoutsReset = true;
+        this->requestSave();
+    }
+
 #ifdef USEWINSDK
     if (!settingsArgs.isTest)
     {

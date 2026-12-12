@@ -399,6 +399,12 @@ private:
     bool isAtFollowedEdge() const;
     void scrollToFollowedEdge(bool animate = false);
     bool canReleaseHiddenMessageLayouts() const;
+    /// Whether a hidden view holding this many messages can drop its layouts
+    bool canReleaseHiddenMessageLayouts(size_t messageCount) const;
+    /// Tells the Twitch chat whether this split shows it on screen, so chats
+    /// no one looks at for a while can drop old messages
+    void reportOnScreen(bool onScreen);
+    std::weak_ptr<Channel> onScreenChannel_;
     void materializeMessageLayouts();
     void releaseHiddenMessageLayouts();
 
@@ -583,7 +589,7 @@ private:
     Selection doubleClickSelection_;
 
     const Context context_;
-    const size_t messagesLimit_;
+    size_t messagesLimit_;
 
     LimitedQueue<MessageLayoutPtr> messages_;
 

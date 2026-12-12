@@ -11,6 +11,7 @@
 #include "controllers/commands/CommandController.hpp"
 #include "controllers/spellcheck/SpellChecker.hpp"
 #include "messages/Emote.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/bttv/BttvEmotes.hpp"
 #include "providers/kick/KickChannel.hpp"
 #include "providers/kick/KickChatServer.hpp"
@@ -34,7 +35,8 @@ bool isEmote(TwitchChannel *twitch, KickChannel *kick, YouTubeChannel *youtube,
     if (twitch)
     {
         if (twitch->bttvEmote(name) || twitch->ffzEmote(name) ||
-            twitch->seventvEmote(name))
+            twitch->seventvEmote(name) || twitch->jilTVEmote(name) ||
+            JilTV::instance().globalEmote(name))
         {
             return true;
         }

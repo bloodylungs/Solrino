@@ -402,16 +402,19 @@ public:
     // Emotes
     std::optional<EmotePtr> twitchEmote(const EmoteName &name) const;
     std::optional<EmotePtr> bttvEmote(const EmoteName &name) const;
+    std::optional<EmotePtr> jilTVEmote(const EmoteName &name) const;
     std::optional<EmotePtr> ffzEmote(const EmoteName &name) const;
     std::optional<EmotePtr> seventvEmote(const EmoteName &name) const;
 
     std::shared_ptr<const EmoteMap> localTwitchEmotes() const;
     std::shared_ptr<const EmoteMap> bttvEmotes() const;
+    std::shared_ptr<const EmoteMap> jilTVEmotes() const;
     std::shared_ptr<const EmoteMap> ffzEmotes() const;
     std::shared_ptr<const EmoteMap> seventvEmotes() const;
 
     void refreshTwitchChannelEmotes(bool manualRefresh);
     void refreshBTTVChannelEmotes(bool manualRefresh);
+    void refreshJilTVChannelEmotes();
     void refreshFFZChannelEmotes(bool manualRefresh);
     void refreshSevenTVChannelEmotes(bool manualRefresh);
 
@@ -652,6 +655,18 @@ private:
     void refreshBadges();
     void refreshCheerEmotes();
     void loadRecentMessages();
+public:
+    /// Scrolled to the top: loads the history before the oldest message here
+    void loadOlderMessages();
+    /// A split started or stopped showing this chat on screen. Chats in tabs
+    /// no one has opened yet load only a little history, and the rest comes
+    /// when one is shown. Chats off screen for a while drop old messages,
+    /// which come back the same way.
+    void viewShown();
+    void viewHidden();
+    /// Drops old messages if no split has shown this chat for a while
+    void trimIfLongHidden();
+private:
     void loadRecentMessagesReconnect();
     void cleanUpReplyThreads();
     void showLoginMessage();
@@ -804,6 +819,19 @@ private:
     std::optional<std::chrono::time_point<std::chrono::system_clock>>
         lastConnectedAt_{};
     std::atomic_flag loadingRecentMessages_ = ATOMIC_FLAG_INIT;
+    bool loadingOlderMessages_ = false;
+    /// The history service had nothing older last time
+    bool noOlderMessages_ = false;
+    QDateTime lastOlderLoad_;
+    /// Shown in a split since the history was last cut short, so it gets
+    /// the full history
+    bool shownInSplit_ = false;
+    /// Splits showing this chat on screen right now
+    int viewsOnScreen_ = 0;
+    QDateTime hiddenSince_ = QDateTime::currentDateTimeUtc();
+    /// Only a little history was loaded, because no one was looking yet
+    bool historyIsShort_ = false;
+    void loadRestOfHistory();
     std::unordered_map<QString, std::weak_ptr<MessageThread>> threads_;
 
 protected:
@@ -812,6 +840,7 @@ protected:
     Atomic<std::shared_ptr<const EmoteMap>> localTwitchEmotes_;
     Atomic<QString> localTwitchEmoteSetID_;
     Atomic<std::shared_ptr<const EmoteMap>> bttvEmotes_;
+    Atomic<std::shared_ptr<const EmoteMap>> jilTVEmotes_;
     Atomic<std::shared_ptr<const EmoteMap>> ffzEmotes_;
     Atomic<std::shared_ptr<const EmoteMap>> seventvEmotes_;
     Atomic<std::optional<EmotePtr>> ffzCustomModBadge_;

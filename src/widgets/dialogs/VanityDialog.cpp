@@ -10,7 +10,9 @@
 #include "messages/Image.hpp"
 #include "providers/badgehq/BadgeHQBadges.hpp"
 #include "providers/bluzyrino/BluzyrinoBadges.hpp"
+#include "providers/chatlee/ChatleeBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
 #include "providers/bttv/BttvBadges.hpp"
 #include "providers/chatterino/ChatterinoBadges.hpp"
@@ -2105,6 +2107,13 @@ VanityDialog::VanityDialog(std::shared_ptr<TwitchChannel> channel,
                                                  [this] {
                                                      this->refreshPreview();
                                                  });
+    }
+    for (auto *updated : {&JilTV::instance().badgesUpdated,
+                          &ChatleeBadges::instance().badgesUpdated})
+    {
+        this->managedConnections_.managedConnect(*updated, [this] {
+            this->refreshPreview();
+        });
     }
     this->refreshMoltorinoBadgeAvailability();
 
@@ -5623,6 +5632,18 @@ void VanityDialog::refreshPreview()
         addBadge(QStringLiteral("sn"), QStringLiteral("StreamNook"),
                  StreamNookBadges::instance().getBadge(this->accountUserId_));
     }
+    if (this->channel_ && getSettings()->showBadgesJilTV)
+    {
+        addBadge(QStringLiteral("jt"), QStringLiteral("JilTV"),
+                 JilTV::instance().getBadge(
+                     this->channel_->getName(),
+                     getApp()->getAccounts()->twitch.getCurrent()->getUserName()));
+    }
+    if (getSettings()->showBadgesChatlee)
+    {
+        addBadge(QStringLiteral("cl"), QStringLiteral("Chatlee"),
+                 ChatleeBadges::instance().getBadge(this->accountUserId_));
+    }
     if (getSettings()->showBadgesMoltorino)
     {
         addBadge(QStringLiteral("mo"), QStringLiteral("Moltorino"),
@@ -6631,6 +6652,14 @@ QString VanityDialog::layoutDisplayName(const QString &key) const
     if (key == QStringLiteral("sn"))
     {
         return QStringLiteral("StreamNook");
+    }
+    if (key == QStringLiteral("jt"))
+    {
+        return QStringLiteral("JilTV");
+    }
+    if (key == QStringLiteral("cl"))
+    {
+        return QStringLiteral("Chatlee");
     }
     if (key == QStringLiteral("7"))
     {

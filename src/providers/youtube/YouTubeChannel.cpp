@@ -969,6 +969,39 @@ void YouTubeChannel::receiveMessages(
         {
             continue;
         }
+        if (source.kind == YouTubeMessageKind::Tombstone)
+        {
+            // The message stays, struck out. One that was never here has
+            // nothing to show.
+            if (existing)
+            {
+                if (auto deleted =
+                        YouTubeMessageBuilder::makeDeleted(existing, source))
+                {
+                    replaceVisible(existing, deleted, source);
+                }
+            }
+            else if (staged != stagedIndexByID.end())
+            {
+                const auto original = history[staged->second];
+                if (const auto hidden =
+                        this->restorableBanMessageIDs_.find(original->userID);
+                    hidden != this->restorableBanMessageIDs_.end())
+                {
+                    hidden->second.erase(original->id);
+                    if (hidden->second.empty())
+                    {
+                        this->restorableBanMessageIDs_.erase(hidden);
+                    }
+                }
+                if (auto deleted =
+                        YouTubeMessageBuilder::makeDeleted(original, source))
+                {
+                    replaceStaged(staged->second, std::move(deleted));
+                }
+            }
+            continue;
+        }
         source.historical = historical;
         if (this->readTransport_ == YouTubeReadTransport::Innertube &&
             (this->youtubeEmotesLoading_ ||
@@ -987,28 +1020,6 @@ void YouTubeChannel::receiveMessages(
             continue;
         }
 
-        if (source.kind == YouTubeMessageKind::Tombstone && existing)
-        {
-            replaceVisible(existing, message, source);
-            continue;
-        }
-        if (source.kind == YouTubeMessageKind::Tombstone &&
-            staged != stagedIndexByID.end())
-        {
-            const auto &stagedMessage = history[staged->second];
-            if (const auto hidden = this->restorableBanMessageIDs_.find(
-                    stagedMessage->userID);
-                hidden != this->restorableBanMessageIDs_.end())
-            {
-                hidden->second.erase(stagedMessage->id);
-                if (hidden->second.empty())
-                {
-                    this->restorableBanMessageIDs_.erase(hidden);
-                }
-            }
-            replaceStaged(staged->second, std::move(message));
-            continue;
-        }
         if (source.replacesExisting && existing)
         {
             const auto replacementFlags = message->flags;

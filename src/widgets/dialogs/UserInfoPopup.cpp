@@ -32,7 +32,9 @@
 #include "providers/ffzap/FfzApBadges.hpp"
 #include "providers/homies/HomiesBadges.hpp"
 #include "providers/IvrApi.hpp"
+#include "providers/chatlee/ChatleeBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
 #include "providers/kick/KickAccount.hpp"
 #include "providers/kick/KickApi.hpp"
@@ -667,6 +669,9 @@ public:
             !this->paint_ ? QString{}
             : this->isSolrinoPaint()
                 ? this->paint_->getTooltip()
+            : this->isJilTVPaint()
+                ? this->paint_->getTooltip() +
+                      QStringLiteral("<br>Open JilTV")
                 : this->paint_->getTooltip() +
                       QStringLiteral("<br>Open on 7Database"));
         this->refreshAppearance();
@@ -679,9 +684,33 @@ public:
                                            Qt::CaseInsensitive);
     }
 
+    bool isJilTVPaint() const
+    {
+        return this->paint_ &&
+               this->paint_->id.startsWith(QLatin1String(JilTV::PAINT_PREFIX));
+    }
+
+    /// The paint's page, or JilTV's site: it has no page per paint
+    QUrl page() const
+    {
+        if (!this->paint_ || this->paint_->id.isEmpty() ||
+            this->isSolrinoPaint())
+        {
+            return {};
+        }
+        if (this->isJilTVPaint())
+        {
+            return QUrl(QStringLiteral("https://jiltv.app/cosmetics"));
+        }
+        return QUrl(QStringLiteral("https://7database.com/paint/") +
+                    QString::fromLatin1(
+                        QUrl::toPercentEncoding(this->paint_->id)));
+    }
+
     QString prefix() const
     {
         return this->isSolrinoPaint() ? QStringLiteral("Solrino Paint: ")
+               : this->isJilTVPaint() ? QStringLiteral("JilTV Paint: ")
                                       : QStringLiteral("7TV Paint: ");
     }
 
@@ -2386,18 +2415,11 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
 
             QObject::connect(
                 paintButton, &Button::leftClicked, this, [paintButton] {
-                    const auto &paint = paintButton->paint();
-                    if (!paint || paint->id.isEmpty() ||
-                        paintButton->isSolrinoPaint())
+                    const auto page = paintButton->page();
+                    if (!page.isEmpty())
                     {
-                        return;
+                        QDesktopServices::openUrl(page);
                     }
-
-                    const auto encodedID = QString::fromLatin1(
-                        QUrl::toPercentEncoding(paint->id));
-                    QDesktopServices::openUrl(QUrl(
-                        QStringLiteral("https://7database.com/paint/") +
-                        encodedID));
                 });
 
             // items on the left
@@ -2430,6 +2452,19 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
                             QUrl::toPercentEncoding(paint->id))));
                 });
             vbox->addWidget(seventvPaint);
+            // And their JilTV paint, when another one covers it
+            auto *jilTVPaint = new UsercardPaintButton(this);
+            jilTVPaint->hide();
+            this->ui_.identityJilTVPaint = jilTVPaint;
+            QObject::connect(jilTVPaint, &Button::leftClicked, this,
+                             [jilTVPaint] {
+                                 const auto page = jilTVPaint->page();
+                                 if (!page.isEmpty())
+                                 {
+                                     QDesktopServices::openUrl(page);
+                                 }
+                             });
+            vbox->addWidget(jilTVPaint);
             createUsercardColorRow(vbox, &this->ui_.userColorRow,
                                    &this->ui_.userColorSwatch,
                                    &this->ui_.userColorLabel);
@@ -2841,6 +2876,12 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             provider->badgesUpdated,
             [this] { this->refreshIdentityBadges(); });
     }
+    for (auto *updated : {&JilTV::instance().badgesUpdated,
+                          &ChatleeBadges::instance().badgesUpdated})
+    {
+        this->signalHolder_.managedConnect(
+            *updated, [this] { this->refreshIdentityBadges(); });
+    }
     if (auto *provider = getApp()->getWydiosBadges())
     {
         this->signalHolder_.managedConnect(
@@ -2889,11 +2930,14 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             auto *paint = static_cast<UsercardPaintButton *>(
                 this->ui_.identityPaint);
             paint->refreshAnimationFrame();
-            if (this->ui_.identitySeventvPaint->isVisible())
+            for (auto *extra : {this->ui_.identitySeventvPaint,
+                                this->ui_.identityJilTVPaint})
             {
-                static_cast<UsercardPaintButton *>(
-                    this->ui_.identitySeventvPaint)
-                    ->refreshAnimationFrame();
+                if (extra->isVisible())
+                {
+                    static_cast<UsercardPaintButton *>(extra)
+                        ->refreshAnimationFrame();
+                }
             }
         });
     this->signalHolder_.managedConnect(
@@ -2940,6 +2984,9 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
         ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
                                                 this->scale()));
     static_cast<UsercardPaintButton *>(this->ui_.identitySeventvPaint)
+        ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
+                                                this->scale()));
+    static_cast<UsercardPaintButton *>(this->ui_.identityJilTVPaint)
         ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
                                                 this->scale()));
     this->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Policy::Ignored);
@@ -7010,6 +7057,16 @@ void UserInfoPopup::refreshIdentityBadges()
                                         MessageElementFlag::BadgeBadgeHQ);
                         }
                     }
+                    if (const auto badge = JilTV::instance().getBadge(
+                            twitchChannel->getName(), this->userName_))
+                    {
+                        appendBadge(badge, MessageElementFlag::BadgeJilTV);
+                    }
+                    if (const auto badge =
+                            ChatleeBadges::instance().getBadge(userID))
+                    {
+                        appendBadge(badge, MessageElementFlag::BadgeChatlee);
+                    }
                     if (auto *provider =
                             getApp()->getMoltorinoSupporterBadges())
                     {
@@ -7114,6 +7171,19 @@ void UserInfoPopup::refreshIdentityPaint()
     seventv->setPaint(showExtra ? std::move(extra) : nullptr);
     seventv->setUserColor(this->identityUserColor_);
     seventv->setVisible(showExtra);
+
+    auto *jilTV =
+        static_cast<UsercardPaintButton *>(this->ui_.identityJilTVPaint);
+    std::shared_ptr<Paint> jilTVPaint;
+    if (visible && !button->isJilTVPaint() && !this->isYouTube_ &&
+        !this->isTikTok_ && !this->isKick_)
+    {
+        jilTVPaint = JilTV::instance().getPaint(this->userName_);
+    }
+    const bool showJilTV = jilTVPaint != nullptr;
+    jilTV->setPaint(std::move(jilTVPaint));
+    jilTV->setUserColor(this->identityUserColor_);
+    jilTV->setVisible(showJilTV);
 }
 
 void UserInfoPopup::updateFollowButtonAppearance()

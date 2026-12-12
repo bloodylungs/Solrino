@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/twitch/TwitchChannel.hpp"
 
 #include "Application.hpp"
@@ -45,6 +46,7 @@
 #include "providers/twitch/TwitchCommon.hpp"
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "providers/twitch/TwitchUsers.hpp"
+#include "widgets/dialogs/BadgeRotationDialog.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/StreamerMode.hpp"
 #include "singletons/Toasts.hpp"
@@ -60,6 +62,7 @@
 
 #include <IrcConnection>
 #include <QSet>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDataStream>
 #include <QHash>
@@ -487,45 +490,86 @@ void solrinoAfterOwnMessage(TwitchChannel *channel)
             return;
         }
         const TwitchGqlAuth auth{token.token, token.clientId};
-        // The badge list is fetched once per account, then reused
-        static QString badgesFor;
-        static QVector<GqlVanityBadge> badges;
-        static QString last;
-        auto pick = [auth] {
+        // Chats picked in the badge rotation window rotate their own badges,
+        // the rest rotate your global ones
+        const auto rotation = BadgeRotation::load();
+        const auto roomId = channel->roomId();
+        const bool channelBadges =
+            rotation.channels.contains(channel->getName().toLower());
+        const auto picks = channelBadges
+                               ? rotation.channels[channel->getName().toLower()]
+                               : rotation.global;
+
+        // A badge list is fetched once, then reused for a while
+        struct Owned {
+            QVector<GqlVanityBadge> badges;
+            QDateTime at;
+        };
+        static QHash<QString, Owned> owned;
+        static QHash<QString, QString> last;
+        static QSet<QString> loading;
+        const QString key = channelBadges ? userId + u'/' + roomId : userId;
+        const auto pick = [auth, key, picks, roomId, channelBadges] {
+            const auto badges =
+                BadgeRotation::allowed(owned[key].badges, picks);
             if (badges.isEmpty())
             {
                 return;
             }
-            int index = QRandomGenerator::global()->bounded(
-                int(badges.size()));
-            if (badges[index].setId == last && badges.size() > 1)
+            int index =
+                QRandomGenerator::global()->bounded(int(badges.size()));
+            if (BadgeRotation::keyOf(badges[index]) == last.value(key))
             {
+                if (badges.size() == 1)
+                {
+                    return;
+                }
                 index = (index + 1) % int(badges.size());
             }
-            last = badges[index].setId;
-            TwitchGql::selectGlobalBadge(badges[index].setId,
-                                         badges[index].version, auth, [] {},
-                                         [](const QString &) {});
+            const auto &badge = badges[index];
+            last[key] = BadgeRotation::keyOf(badge);
+            const auto failed = [key](const QString &) {
+                last.remove(key);
+            };
+            if (channelBadges)
+            {
+                TwitchGql::selectChannelBadge(roomId, badge.setId,
+                                              badge.version, auth, [] {},
+                                              failed);
+            }
+            else
+            {
+                TwitchGql::selectGlobalBadge(badge.setId, badge.version, auth,
+                                             [] {}, failed);
+            }
         };
-        if (badgesFor == userId)
+        const auto now = QDateTime::currentDateTimeUtc();
+        const auto known = owned.constFind(key);
+        if (known != owned.cend() && known->at.secsTo(now) < 30 * 60)
         {
             pick();
             return;
         }
-        badgesFor = userId;
+        if (loading.contains(key))
+        {
+            return;
+        }
+        loading.insert(key);
         TwitchGql::getVanityState(
-            channel->getName(), channel->roomId(), auth,
-            [userId, pick](GqlVanityState state) {
+            channel->getName(), roomId, auth,
+            [userId, key, channelBadges, pick](const GqlVanityState &state) {
+                loading.remove(key);
                 if (state.currentUserId != userId)
                 {
-                    badgesFor.clear();
                     return;
                 }
-                badges = state.globalBadges;
+                owned[key] = {channelBadges ? state.channelBadges
+                                            : state.globalBadges,
+                              QDateTime::currentDateTimeUtc()};
                 pick();
             },
-            [](const QString &) {
-                badgesFor.clear();
+            [key](const QString &) {
+                loading.remove(key);
             });
     }
 }
@@ -976,10 +1020,31 @@ TwitchChannel::TwitchChannel(const QString &name, bool anonymous)
     , popoutPlayerUrl_(TWITCH_PLAYER_URL.arg(name))
     , localTwitchEmotes_(std::make_shared<EmoteMap>())
     , bttvEmotes_(std::make_shared<EmoteMap>())
+    , jilTVEmotes_(std::make_shared<EmoteMap>())
     , ffzEmotes_(std::make_shared<EmoteMap>())
     , seventvEmotes_(std::make_shared<EmoteMap>())
 {
     qCDebug(chatterinoTwitch) << "[TwitchChannel" << name << "] Opened";
+
+    if (!getApp()->isTest())
+    {
+        // One timer for all chats: drops old messages in ones off screen
+        static QTimer *trimTimer = [] {
+            auto *timer = new QTimer(qApp);
+            timer->setInterval(60 * 1000);
+            QObject::connect(timer, &QTimer::timeout, qApp, [] {
+                getApp()->getTwitch()->forEachChannel([](const ChannelPtr &c) {
+                    if (auto *twitch = dynamic_cast<TwitchChannel *>(c.get()))
+                    {
+                        twitch->trimIfLongHidden();
+                    }
+                });
+            });
+            timer->start();
+            return timer;
+        }();
+        std::ignore = trimTimer;
+    }
 
     auto clearPersonalAuthState = [this](bool clearFollowingStatus) {
         const auto token = MoltorinoAuth::resolveCurrentUserToken().token;
@@ -1497,6 +1562,26 @@ void TwitchChannel::refreshBTTVChannelEmotes(bool manualRefresh)
             }
         },
         manualRefresh, cacheHit);
+}
+
+void TwitchChannel::refreshJilTVChannelEmotes()
+{
+    if (!getSettings()->enableJilTVEmotes)
+    {
+        this->jilTVEmotes_.set(EMPTY_EMOTE_MAP);
+        return;
+    }
+    if (this->roomId().isEmpty())
+    {
+        return;
+    }
+    JilTV::instance().loadChannelEmotes(
+        this->roomId(), [weak = this->weakFromThis()](auto emotes) {
+            if (auto shared = weak.lock())
+            {
+                shared->jilTVEmotes_.set(std::move(emotes));
+            }
+        });
 }
 
 void TwitchChannel::refreshFFZChannelEmotes(bool manualRefresh)
@@ -3606,6 +3691,23 @@ std::optional<EmotePtr> TwitchChannel::bttvEmote(const EmoteName &name) const
     return it->second;
 }
 
+std::optional<EmotePtr> TwitchChannel::jilTVEmote(const EmoteName &name) const
+{
+    auto emotes = this->jilTVEmotes_.get();
+    auto it = emotes->find(name);
+
+    if (it == emotes->end())
+    {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+std::shared_ptr<const EmoteMap> TwitchChannel::jilTVEmotes() const
+{
+    return this->jilTVEmotes_.get();
+}
+
 std::optional<EmotePtr> TwitchChannel::ffzEmote(const EmoteName &name) const
 {
     auto emotes = this->ffzEmotes_.get();
@@ -3997,6 +4099,18 @@ void TwitchChannel::loadRecentMessages()
         return;  // already loading
     }
 
+    // Chats in tabs no one has opened yet only get a little history, which
+    // keeps memory and startup time down with many tabs. Opening the tab
+    // loads the rest (see shownInSplit).
+    constexpr int UNSEEN_HISTORY = 300;
+    const int wanted = getSettings()->twitchMessageHistoryLimit.getValue();
+    int limit = wanted;
+    if (!this->shownInSplit_ && wanted > UNSEEN_HISTORY)
+    {
+        limit = UNSEEN_HISTORY;
+        this->historyIsShort_ = true;
+    }
+
     auto weak = this->weakFromThis();
     recentmessages::load(
         this->getName(), weak,
@@ -4010,6 +4124,11 @@ void TwitchChannel::loadRecentMessages()
 
             tc->addMessagesAtStart(messages);
             tc->loadingRecentMessages_.clear();
+            if (tc->historyIsShort_ && tc->shownInSplit_)
+            {
+                // Opened while the short history was loading
+                tc->loadRestOfHistory();
+            }
 
             std::vector<MessagePtr> msgs;
             for (const auto &msg : messages)
@@ -4036,8 +4155,191 @@ void TwitchChannel::loadRecentMessages()
 
             shared->loadingRecentMessages_.clear();
         },
-        getSettings()->twitchMessageHistoryLimit.getValue(), std::nullopt,
-        std::nullopt, false);
+        limit, std::nullopt, std::nullopt, false);
+}
+
+void TwitchChannel::viewShown()
+{
+    this->viewsOnScreen_++;
+    if (this->shownInSplit_)
+    {
+        return;
+    }
+    this->shownInSplit_ = true;
+    if (this->historyIsShort_ && !this->loadingRecentMessages_.test())
+    {
+        this->loadRestOfHistory();
+    }
+}
+
+void TwitchChannel::viewHidden()
+{
+    if (this->viewsOnScreen_ > 0)
+    {
+        this->viewsOnScreen_--;
+    }
+    if (this->viewsOnScreen_ == 0)
+    {
+        this->hiddenSince_ = QDateTime::currentDateTimeUtc();
+    }
+}
+
+void TwitchChannel::trimIfLongHidden()
+{
+    // Keeps memory and CPU down with many tabs: a busy chat in a tab no one
+    // looks at would otherwise pile up tens of thousands of messages
+    constexpr qint64 HIDDEN_FOR_SECONDS = 10 * 60;
+    constexpr size_t KEEP = 500;
+    if (this->viewsOnScreen_ > 0 || this->loadingOlderMessages_ ||
+        this->loadingRecentMessages_.test() ||
+        this->hiddenSince_.secsTo(QDateTime::currentDateTimeUtc()) <
+            HIDDEN_FOR_SECONDS ||
+        this->countMessages() <= KEEP + 200)
+    {
+        return;
+    }
+    if (this->trimToNewest(KEEP) == 0)
+    {
+        return;
+    }
+    // Opening the tab loads the full history again
+    this->historyIsShort_ = true;
+    this->shownInSplit_ = false;
+    this->noOlderMessages_ = false;
+}
+
+void TwitchChannel::loadRestOfHistory()
+{
+    this->historyIsShort_ = false;
+    if (!getSettings()->loadTwitchMessageHistoryOnConnect ||
+        this->loadingOlderMessages_ || this->noOlderMessages_)
+    {
+        return;
+    }
+
+    QDateTime oldest;
+    int have = 0;
+    for (const auto &message : this->getMessageSnapshot())
+    {
+        if (message->serverReceivedTime.isValid() &&
+            !message->flags.has(MessageFlag::System))
+        {
+            if (!oldest.isValid())
+            {
+                oldest = message->serverReceivedTime;
+            }
+            have++;
+        }
+    }
+    const int wanted = getSettings()->twitchMessageHistoryLimit.getValue();
+    if (!oldest.isValid() || have >= wanted)
+    {
+        return;
+    }
+
+    this->loadingOlderMessages_ = true;
+    const auto before = std::chrono::system_clock::time_point(
+        std::chrono::milliseconds(oldest.toMSecsSinceEpoch()));
+    auto weak = this->weakFromThis();
+    recentmessages::load(
+        this->getName(), weak,
+        [weak](const auto &messages) {
+            auto tc = std::dynamic_pointer_cast<TwitchChannel>(weak.lock());
+            if (!tc)
+            {
+                return;
+            }
+            tc->loadingOlderMessages_ = false;
+            if (messages.empty())
+            {
+                tc->noOlderMessages_ = true;
+                return;
+            }
+            tc->growMessageLimit(std::min<size_t>(
+                tc->countMessages() + messages.size() + 1000,
+                size_t(MAX_SCROLLBACK_LIMIT)));
+            tc->addMessagesAtStart(messages);
+        },
+        [weak]() {
+            if (auto tc = std::dynamic_pointer_cast<TwitchChannel>(weak.lock()))
+            {
+                tc->loadingOlderMessages_ = false;
+                // Try again next time the tab is opened
+                tc->historyIsShort_ = true;
+                tc->shownInSplit_ = false;
+            }
+        },
+        wanted - have, std::nullopt, before, false);
+}
+
+void TwitchChannel::loadOlderMessages()
+{
+    // A batch at a time, a few seconds apart, and only while there's more
+    constexpr int BATCH = 1000;
+    if (!getSettings()->loadTwitchMessageHistoryOnConnect ||
+        this->loadingOlderMessages_ || this->noOlderMessages_ ||
+        this->loadingRecentMessages_.test())
+    {
+        return;
+    }
+    const auto now = QDateTime::currentDateTimeUtc();
+    if (this->lastOlderLoad_.isValid() &&
+        this->lastOlderLoad_.msecsTo(now) < 3000)
+    {
+        return;
+    }
+    if (this->messageLimit() >= size_t(MAX_SCROLLBACK_LIMIT))
+    {
+        return;
+    }
+
+    QDateTime oldest;
+    for (const auto &message : this->getMessageSnapshot())
+    {
+        if (message->serverReceivedTime.isValid() &&
+            !message->flags.has(MessageFlag::System))
+        {
+            oldest = message->serverReceivedTime;
+            break;
+        }
+    }
+    if (!oldest.isValid())
+    {
+        return;
+    }
+
+    this->loadingOlderMessages_ = true;
+    this->lastOlderLoad_ = now;
+    const auto before = std::chrono::system_clock::time_point(
+        std::chrono::milliseconds(oldest.toMSecsSinceEpoch()));
+    auto weak = this->weakFromThis();
+    recentmessages::load(
+        this->getName(), weak,
+        [weak](const auto &messages) {
+            auto tc = std::dynamic_pointer_cast<TwitchChannel>(weak.lock());
+            if (!tc)
+            {
+                return;
+            }
+            tc->loadingOlderMessages_ = false;
+            if (messages.empty())
+            {
+                tc->noOlderMessages_ = true;
+                return;
+            }
+            // Make room, so the older ones don't push anything out
+            tc->growMessageLimit(std::min<size_t>(
+                tc->countMessages() + messages.size() + 1000,
+                size_t(MAX_SCROLLBACK_LIMIT)));
+            tc->addMessagesAtStart(messages);
+        },
+        [weak]() {
+            if (auto tc = std::dynamic_pointer_cast<TwitchChannel>(weak.lock()))
+            {
+                tc->loadingOlderMessages_ = false;
+            }
+        },
+        BATCH, std::nullopt, before, false);
 }
 
 void TwitchChannel::loadRecentMessagesReconnect()
@@ -6683,6 +6985,7 @@ void TwitchChannel::handleRoomIdChanged()
     this->refreshFFZChannelEmotes(false);
     this->refreshBTTVChannelEmotes(false);
     this->refreshSevenTVChannelEmotes(false);
+    this->refreshJilTVChannelEmotes();
 }
 
 bool TwitchChannel::trySendMessageViaHelixForPin(const QString &message,

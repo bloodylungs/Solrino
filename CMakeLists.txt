@@ -434,6 +434,12 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Apple's compiler keeps std::stop_token and std::jthread behind this switch
+if (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+    add_link_options(-fexperimental-library)
+endif()
+
 # Generate resource files
 include(cmake/resources/generate_resources.cmake)
 

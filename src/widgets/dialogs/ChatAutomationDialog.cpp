@@ -6,6 +6,7 @@
 #include "singletons/Fonts.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/Theme.hpp"
+#include "widgets/dialogs/BadgeRotationDialog.hpp"
 #include "widgets/dialogs/MoltorinoDialogTheme.hpp"
 #include "widgets/dialogs/SettingsDialog.hpp"
 
@@ -967,13 +968,26 @@ ChatAutomationDialog::ChatAutomationDialog(QString initialChannel,
     randomBadge->setChecked(
         getSettings()->solrinoRandomBadgeEveryMessage.getValue());
     randomBadge->setToolTip(QStringLiteral(
-        "Wears a different one of your global Twitch badges each time you "
-        "send a message."));
+        "Wears a different one of your Twitch badges each time you send a "
+        "message."));
     QObject::connect(randomBadge, &QCheckBox::toggled, randomBadge,
                      [](bool on) {
                          getSettings()->solrinoRandomBadgeEveryMessage = on;
                      });
-    globalGrid->addWidget(randomBadge, 4, 0, 1, 2);
+    globalGrid->addWidget(randomBadge, 4, 0);
+    auto *chooseBadges =
+        new QPushButton(QStringLiteral("Choose..."), globalSettings);
+    chooseBadges->setAutoDefault(false);
+    chooseBadges->setToolTip(QStringLiteral(
+        "Pick which badges to rotate through, and channels that rotate their "
+        "own badges instead of your global ones."));
+    QObject::connect(chooseBadges, &QPushButton::clicked, this,
+                     [this, globalSettings] {
+                         globalSettings->accept();
+                         BadgeRotationDialog::showDialog(this->initialChannel_,
+                                                         this);
+                     });
+    globalGrid->addWidget(chooseBadges, 4, 1, Qt::AlignLeft);
 
     this->runStatus_ = new QLabel(globalSettings);
     this->runStatus_->setObjectName(QStringLiteral("runStatus"));
@@ -987,8 +1001,10 @@ ChatAutomationDialog::ChatAutomationDialog(QString initialChannel,
 
     QObject::connect(
         settingsButton, &QPushButton::clicked, this,
-        [this, globalSettings, settingsButton] {
+        [this, globalSettings, settingsButton, randomBadge] {
             this->refreshGlobalSettings();
+            randomBadge->setChecked(
+                getSettings()->solrinoRandomBadgeEveryMessage.getValue());
             globalSettings->adjustSize();
             const auto *screen = settingsButton->screen();
             if (!screen)
@@ -1523,6 +1539,26 @@ ChatAutomationDialog::ChatAutomationDialog(QString initialChannel,
         QStringLiteral("nightbot, streamelements"));
     availabilityGrid->addWidget(this->ignoredUsers_, 3, 1);
 
+    // Mods can keep a rule, like a timeout, from ever hitting their team
+    availabilityGrid->addWidget(
+        new QLabel(QStringLiteral("Don't target"), availability), 4, 0);
+    auto *skipRow = new QHBoxLayout();
+    skipRow->setContentsMargins(0, 0, 0, 0);
+    this->skipModerators_ =
+        new QCheckBox(QStringLiteral("Mods and the streamer"), availability);
+    this->skipModerators_->setObjectName(QStringLiteral("skipModerators"));
+    this->skipModerators_->setToolTip(QStringLiteral(
+        "Messages from moderators, lead moderators and the streamer never "
+        "trigger this rule."));
+    this->skipVips_ = new QCheckBox(QStringLiteral("VIPs"), availability);
+    this->skipVips_->setObjectName(QStringLiteral("skipVips"));
+    this->skipVips_->setToolTip(
+        QStringLiteral("Messages from VIPs never trigger this rule."));
+    skipRow->addWidget(this->skipModerators_);
+    skipRow->addWidget(this->skipVips_);
+    skipRow->addStretch(1);
+    availabilityGrid->addLayout(skipRow, 4, 1);
+
     auto *messageSection =
         new QGroupBox(QStringLiteral("Message filters"), conditions);
     auto *messageGrid = new QGridLayout(messageSection);
@@ -1921,7 +1957,7 @@ ChatAutomationDialog::ChatAutomationDialog(QString initialChannel,
 
     for (auto *check :
          {this->ruleEnabled_, this->caseSensitive_, this->includeCaught_,
-          this->useBotBadge_})
+          this->useBotBadge_, this->skipModerators_, this->skipVips_})
     {
         QObject::connect(check, &QCheckBox::toggled, this, editChanged);
     }
@@ -2394,6 +2430,8 @@ void ChatAutomationDialog::loadRule(int index)
         this->aliases_->setText(rule.aliases.join(QStringLiteral(", ")));
         this->caseSensitive_->setChecked(rule.caseSensitive);
         this->includeCaught_->setChecked(rule.includeCaught);
+        this->skipModerators_->setChecked(rule.skipModerators);
+        this->skipVips_->setChecked(rule.skipVips);
         this->argumentMode_->setCurrentIndex(static_cast<int>(rule.arguments));
         this->stream_->setCurrentIndex(static_cast<int>(rule.stream));
         this->channelRole_->setCurrentIndex(static_cast<int>(rule.channelRole));
@@ -2490,6 +2528,8 @@ void ChatAutomationDialog::storeCurrentRule()
     }
     rule.caseSensitive = this->caseSensitive_->isChecked();
     rule.includeCaught = this->includeCaught_->isChecked();
+    rule.skipModerators = this->skipModerators_->isChecked();
+    rule.skipVips = this->skipVips_->isChecked();
     rule.timeFormat =
         selectedFormat(this->timeFormat_, this->customTimeFormat_);
     rule.dateFormat =

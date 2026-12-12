@@ -85,6 +85,8 @@ public:
     void setLocalVanityLayout(const QString &userId,
                               MoltorinoVanityLayout layout);
     bool decorationsEnabledForUser(const QString &userId, bool isSelf) const;
+    /// They use Solrino and let others see it
+    bool usesSolrino(const QString &userId) const;
 
 private:
     void refreshInternal(bool force, std::optional<int> minimumVersion,
@@ -107,6 +109,7 @@ private:
     std::unordered_map<QString, MoltorinoSupporterBadge> categoryBadges_;
     std::vector<QString> categoryOrder_;
     std::unordered_set<QString> decorationsDisabledUsers_;
+    std::unordered_set<QString> solrinoUsers_;
     std::unordered_map<QString, MoltorinoVanityLayout> vanityLayouts_;
     std::unordered_map<QString, MoltorinoVanityLayout> localVanityLayouts_;
 

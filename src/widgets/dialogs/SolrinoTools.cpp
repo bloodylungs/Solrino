@@ -30,6 +30,7 @@
 #include "widgets/dialogs/SettingsDialog.hpp"
 #include "widgets/DraggablePopup.hpp"
 #include "widgets/helper/ChannelView.hpp"
+#include "widgets/helper/ChatStatsPanel.hpp"
 #include "widgets/Notebook.hpp"
 #include "widgets/splits/Split.hpp"
 #include "widgets/splits/SplitContainer.hpp"
@@ -76,7 +77,7 @@ namespace {
 
 constexpr QSize DEFAULT_POPUP_SIZE(340, 400);
 constexpr qint64 RESEND_GUARD_MS = 1000;
-constexpr int STATS_WINDOW_MINUTES = 5;
+constexpr int STATS_WINDOW_MINUTES = ChatStats::WINDOW_MINUTES;
 constexpr int MAX_MOD_HISTORY = 500;
 const QString FOCUS_FILTER_NAME = QStringLiteral("Solrino focus view");
 const QString FOCUS_FILTER_TEXT = QStringLiteral(
@@ -667,59 +668,28 @@ protected:
             return;
         }
 
-        const auto cutoff = QDateTime::currentDateTime().addSecs(
-            -60 * STATS_WINDOW_MINUTES);
-        int count = 0;
-        std::unordered_set<QString> chatters;
-        std::map<QString, int> emotes;
-        for (const auto &message : current->getMessageSnapshot())
-        {
-            if (message->flags.has(MessageFlag::System) ||
-                message->loginName.isEmpty() ||
-                !message->serverReceivedTime.isValid() ||
-                message->serverReceivedTime < cutoff)
-            {
-                continue;
-            }
-            ++count;
-            chatters.insert(message->loginName);
-            for (const auto &element : message->elements)
-            {
-                if (const auto *emote =
-                        dynamic_cast<const EmoteElement *>(element.get());
-                    emote != nullptr && emote->getEmote() != nullptr)
-                {
-                    emotes[emote->getEmote()->name.string] += 1;
-                }
-            }
-        }
-
-        const auto rate = double(count) / STATS_WINDOW_MINUTES;
-        this->addRow(QString("Messages per minute: %1").arg(rate, 0, 'f', 1),
-                     QString("Average over the last %1 minutes of chat you "
-                             "have loaded.")
-                         .arg(STATS_WINDOW_MINUTES),
-                     {});
-        this->addRow(QString("Unique chatters: %1").arg(chatters.size()),
+        const auto stats = ChatStats::of(current);
+        this->addRow(
+            QString("Messages per minute: %1").arg(stats.perMinute, 0, 'f', 1),
+            QString("Average over the last %1 minutes of chat you have loaded.")
+                .arg(STATS_WINDOW_MINUTES),
+            {});
+        this->addRow(QString("Unique chatters: %1").arg(stats.chatters),
                      QString("In the last %1 minutes.")
                          .arg(STATS_WINDOW_MINUTES),
                      {});
-        this->addRow(QString("Messages: %1").arg(count), {}, {});
-
-        std::vector<std::pair<QString, int>> top(emotes.begin(), emotes.end());
-        std::sort(top.begin(), top.end(), [](const auto &a, const auto &b) {
-            return a.second > b.second;
-        });
-        if (top.empty())
+        this->addRow(QString("Messages: %1").arg(stats.messages), {}, {});
+        if (stats.topEmotes.empty())
         {
             this->addRow("Top emotes: none yet", {}, {});
         }
-        for (size_t i = 0; i < std::min<size_t>(5, top.size()); ++i)
+        int place = 0;
+        for (const auto &[name, uses] : stats.topEmotes)
         {
             this->addRow(QString("Top emote %1: %2 (%3)")
-                             .arg(i + 1)
-                             .arg(top[i].first)
-                             .arg(top[i].second),
+                             .arg(++place)
+                             .arg(name)
+                             .arg(uses),
                          {}, {});
         }
     }
@@ -1258,8 +1228,14 @@ bool isChatOnScreen(const Channel &channel)
 
 }  // namespace
 
-void shoutoutRaider(const ChannelPtr &channel, const QString &raiderLogin)
+void shoutoutRaider(const ChannelPtr &channel, const QString &raiderLogin,
+                    int viewers)
 {
+    // Too small a raid for the minimum set in settings
+    if (viewers < getSettings()->solrinoRaidShoutoutMinViewers.getValue())
+    {
+        return;
+    }
     // Only for a chat you're looking at, so it never speaks in a chat
     // you just have open in the background
     if (!getSettings()->solrinoAutoShoutoutRaids || channel == nullptr ||
@@ -1536,6 +1512,18 @@ void addToolsMenu(QMenu *menu, Split *split)
     tools->addAction("Chat stats", split, [split] {
         showChatStats(split);
     });
+    if (const auto shown = split->getSelectedChannel();
+        shown != nullptr && !shown->isEmpty())
+    {
+        auto *inChat = tools->addAction("Chat stats in this chat");
+        inChat->setCheckable(true);
+        inChat->setChecked(ChatStatsPanel::isOn(shown->getName()));
+        inChat->setToolTip("Shows the stats in the corner of this chat.");
+        QObject::connect(inChat, &QAction::toggled, split,
+                         [name = shown->getName()](bool on) {
+                             ChatStatsPanel::setOn(name, on);
+                         });
+    }
     tools->addAction("Share watch streak...", split, [split] {
         shareWatchStreak(split);
     });

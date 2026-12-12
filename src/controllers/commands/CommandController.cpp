@@ -8,6 +8,7 @@
 #include "util/Clipboard.hpp"
 #include "singletons/SolrinoNowPlaying.hpp"
 
+#include "widgets/helper/ChatStatsPanel.hpp"
 #include "widgets/dialogs/SolrinoWrappedDialog.hpp"
 #include "widgets/splits/Split.hpp"
 
@@ -753,7 +754,17 @@ CommandController::CommandController(const Paths &paths)
         solrino::showQuickPhrases(nullptr);
         return "";
     });
-    this->registerCommand("/chatstats", [](const QStringList &, ChannelPtr) -> QString {
+    // "/chatstats" opens the window, "/chatstats chat" shows or hides them in
+    // the chat itself
+    this->registerCommand("/chatstats", [](const QStringList &words, ChannelPtr channel) -> QString {
+        if (words.size() > 1 && channel != nullptr &&
+            words.at(1).compare(u"chat", Qt::CaseInsensitive) == 0)
+        {
+            const auto name = channel->getName();
+            solrino::ChatStatsPanel::setOn(
+                name, !solrino::ChatStatsPanel::isOn(name));
+            return "";
+        }
         solrino::showChatStats(nullptr);
         return "";
     });

@@ -16,6 +16,7 @@
 #include "messages/Message.hpp"
 #include "messages/MessageBuilder.hpp"
 #include "messages/MessageElement.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/bttv/BttvEmotes.hpp"
 #include "providers/emoji/Emojis.hpp"
 #include "providers/ffz/FfzEmotes.hpp"
@@ -1109,6 +1110,11 @@ void EmotePopup::populateChannelEmotes()
             addEmotes(*channelChannel, *this->twitchChannel_->seventvEmotes(),
                       "7TV");
         }
+        if (!this->twitchChannel_->jilTVEmotes()->empty())
+        {
+            addEmotes(*channelChannel, *this->twitchChannel_->jilTVEmotes(),
+                      "JilTV");
+        }
     }
     if (this->kickChannel_)
     {
@@ -1221,6 +1227,11 @@ void EmotePopup::populateGlobalEmotes()
         {
             addEmotes(*globalChannel,
                       *getApp()->getSeventvEmotes()->globalEmotes(), "7TV");
+        }
+        if (this->twitchChannel_ && !JilTV::instance().globalEmotes()->empty())
+        {
+            addEmotes(*globalChannel, *JilTV::instance().globalEmotes(),
+                      "JilTV");
         }
     }
 }
@@ -1448,6 +1459,18 @@ void EmotePopup::filterTwitchEmotes(std::shared_ptr<Channel> searchChannel,
     {
         addEmotes(*searchChannel, seventvChannelEmotes, "7TV (Channel)");
     }
+    auto jilTVChannelEmotes =
+        filterEmoteMap(searchWord, tags, *this->twitchChannel_->jilTVEmotes());
+    if (!jilTVChannelEmotes.empty())
+    {
+        addEmotes(*searchChannel, jilTVChannelEmotes, "JilTV (Channel)");
+    }
+    auto jilTVGlobalEmotes =
+        filterEmoteMap(searchWord, tags, *JilTV::instance().globalEmotes());
+    if (!jilTVGlobalEmotes.empty())
+    {
+        addEmotes(*searchChannel, jilTVGlobalEmotes, "JilTV (Global)");
+    }
 
     for (const auto &map :
          getApp()->getSeventvPersonalEmotes()->getEmoteSetsForTwitchUser(
@@ -1588,6 +1611,12 @@ std::optional<EmotePtr> EmotePopup::findEmote(const EmoteName &name)
         {
             return emote;
         }
+
+        emote = this->twitchChannel_->jilTVEmote(name);
+        if (emote)
+        {
+            return emote;
+        }
     }
 
     if (this->kickChannel_)
@@ -1633,7 +1662,7 @@ std::optional<EmotePtr> EmotePopup::findEmote(const EmoteName &name)
         return emote;
     }
 
-    return std::nullopt;
+    return JilTV::instance().globalEmote(name);
 }
 
 void EmotePopup::saveBounds() const

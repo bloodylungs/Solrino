@@ -276,6 +276,18 @@ def framed(frame_dark, frame_light, mark_dark, mark_light, tint, offset=1.3):
     return run
 
 
+def flat_frame(build, dark, light):
+    """The badge with the original flat, two-colour frame instead of its own."""
+    run = build()
+    ring = fill(frame_ring())
+
+    def framed_run(f):
+        out, alpha = run(f)
+        return over(out, two_tone(TAU * f, dark, light, stretch=0.8), ring), alpha
+
+    return framed_run
+
+
 def supporter():
     return framed(rgb("#b80f2a"), rgb("#ff6b5c"), rgb("#d3122f"), rgb("#ff9c8a"), rgb("#e0162f"))
 
@@ -2120,10 +2132,13 @@ def december_2026_supporters():
         supporter_ruby._build_backgrounds()
         return supporter_ruby.supporter_ruby("crystal")
 
+    # New insides, but the original frames: the rounded ones were turned down
     return {
-        "supporter": ruby,
-        "supporter_plus": supporter_plus_options.galaxy,
-        "supporter_plus_plus": supporter_plus_plus_options.molten,
+        "supporter": lambda: flat_frame(ruby, rgb("#b80f2a"), rgb("#ff6b5c")),
+        "supporter_plus": lambda: flat_frame(
+            supporter_plus_options.galaxy, rgb("#00918f"), rgb("#7ff5e3")),
+        "supporter_plus_plus": lambda: flat_frame(
+            supporter_plus_plus_options.molten, rgb("#d98a00"), rgb("#ffe680")),
         "supporter_plus_plus_alt": supporter_plus_plus_alt_options.stripes,
     }
 

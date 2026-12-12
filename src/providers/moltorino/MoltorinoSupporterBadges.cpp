@@ -66,6 +66,7 @@ struct ParsedPayload {
     std::unordered_map<QString, MoltorinoSupporterBadge> categoryBadges;
     std::vector<QString> categoryOrder;
     std::unordered_set<QString> decorationsDisabledUsers;
+    std::unordered_set<QString> solrinoUsers;
     std::unordered_map<QString, MoltorinoVanityLayout> vanityLayouts;
     size_t categoryCount = 0;
     size_t assignmentCount = 0;
@@ -80,6 +81,7 @@ bool isValidVanitySlotKey(const QString &value)
         QStringLiteral("7"),  QStringLiteral("hs"), QStringLiteral("hc"),
         QStringLiteral("bl"), QStringLiteral("jc"), QStringLiteral("wy"),
         QStringLiteral("bh"), QStringLiteral("mo"), QStringLiteral("sn"),
+        QStringLiteral("jt"), QStringLiteral("cl"),
     };
     return slots.contains(value);
 }
@@ -311,6 +313,10 @@ void addUserPolicy(ParsedPayload &parsed, const QString &userId,
     if (decorations.isBool() && !decorations.toBool())
     {
         parsed.decorationsDisabledUsers.insert(userId);
+    }
+    if (user.value("app").toInt() == 1)
+    {
+        parsed.solrinoUsers.insert(userId);
     }
 }
 
@@ -700,6 +706,17 @@ MoltorinoVanityLayout normalizeLayout(MoltorinoVanityLayout layout)
         const auto badgeHQ = std::ranges::find(order, QStringLiteral("bh"));
         order.insert(badgeHQ == order.end() ? badgeHQ : std::next(badgeHQ),
                      QStringLiteral("sn"));
+    }
+    // JilTV and Chatlee, newer still, go after StreamNook
+    for (const auto &[key, before] :
+         {std::pair{QStringLiteral("jt"), QStringLiteral("sn")},
+          std::pair{QStringLiteral("cl"), QStringLiteral("jt")}})
+    {
+        if (present.insert(key).second)
+        {
+            const auto it = std::ranges::find(order, before);
+            order.insert(it == order.end() ? it : std::next(it), key);
+        }
     }
     // The Moltorino badge has always sat just before the Solrino one
     if (present.insert(QStringLiteral("mo")).second)
@@ -1146,6 +1163,12 @@ void MoltorinoSupporterBadges::setLocalVanityLayout(
     this->saveLocalVanityLayouts();
 }
 
+bool MoltorinoSupporterBadges::usesSolrino(const QString &userId) const
+{
+    std::shared_lock lock(this->mutex_);
+    return this->solrinoUsers_.contains(userId);
+}
+
 bool MoltorinoSupporterBadges::decorationsEnabledForUser(const QString &userId,
                                                          bool isSelf) const
 {
@@ -1544,6 +1567,7 @@ bool MoltorinoSupporterBadges::applyPayload(const QByteArray &payload,
         this->categoryOrder_ = std::move(parsed.categoryOrder);
         this->decorationsDisabledUsers_ =
             std::move(parsed.decorationsDisabledUsers);
+        this->solrinoUsers_ = std::move(parsed.solrinoUsers);
         this->vanityLayouts_ = std::move(parsed.vanityLayouts);
     }
     if (parsed.isV2)

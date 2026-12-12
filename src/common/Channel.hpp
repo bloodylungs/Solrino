@@ -82,6 +82,8 @@ public:
     pajlada::Signals::Signal<const std::vector<MessagePtr> &> filledInMessages;
     pajlada::Signals::NoArgSignal displayNameChanged;
     pajlada::Signals::NoArgSignal messagesCleared;
+    /// The oldest messages were dropped to save memory (see #trimToNewest)
+    pajlada::Signals::NoArgSignal messagesTrimmed;
 
     Type getType() const;
     const QString &getName() const;
@@ -117,6 +119,13 @@ public:
         std::optional<MessageFlags> overridingFlags = std::nullopt) final;
     void prependMessage(MessagePtr message);
     void addMessagesAtStart(const std::vector<MessagePtr> &messages_);
+
+    /// How many messages this channel keeps, and room for more, for older
+    /// history loaded by scrolling up
+    size_t messageLimit() const;
+    void growMessageLimit(size_t limit);
+    /// Drops all but the newest `keep` messages. Returns how many went.
+    size_t trimToNewest(size_t keep);
 
     void addSystemMessage(const QString &contents);
 

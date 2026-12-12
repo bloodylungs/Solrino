@@ -35,7 +35,9 @@
 #include "providers/ffz/FfzBadges.hpp"
 #include "providers/ffz/FfzEmotes.hpp"
 #include "providers/ffzap/FfzApBadges.hpp"
+#include "providers/chatlee/ChatleeBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
 #include "providers/homies/HomiesBadges.hpp"
 #include "providers/links/LinkResolver.hpp"
@@ -693,9 +695,11 @@ EmotePtr parseEmote(TwitchChannel *twitchChannel, const QString &userID,
     //  - FrankerFaceZ Channel
     //  - BetterTTV Channel
     //  - 7TV Channel
+    //  - JilTV Channel
     //  - FrankerFaceZ Global
     //  - BetterTTV Global
     //  - 7TV Global
+    //  - JilTV Global
 
     const auto *globalFfzEmotes = getApp()->getFfzEmotes();
     const auto *globalBttvEmotes = getApp()->getBttvEmotes();
@@ -730,6 +734,12 @@ EmotePtr parseEmote(TwitchChannel *twitchChannel, const QString &userID,
         {
             return *emote;
         }
+
+        emote = twitchChannel->jilTVEmote(name);
+        if (emote)
+        {
+            return *emote;
+        }
     }
 
     // Check for global emotes
@@ -747,6 +757,12 @@ EmotePtr parseEmote(TwitchChannel *twitchChannel, const QString &userID,
     }
 
     emote = globalSeventvEmotes->globalEmote(name);
+    if (emote)
+    {
+        return *emote;
+    }
+
+    emote = JilTV::instance().globalEmote(name);
     if (emote)
     {
         return *emote;
@@ -2081,6 +2097,8 @@ std::pair<MessagePtrMut, HighlightAlert> MessageBuilder::makeIrcMessage(
         builder.appendWydiosBadges(userID);
         builder.appendBadgeHQBadges(userID);
         builder.appendStreamNookBadges(userID);
+        builder.appendJilTVBadge(builder->channelName, builder->loginName);
+        builder.appendChatleeBadge(userID);
         builder.appendMoltorinoBadges(userID);
         builder.appendSeventvBadges(userID);
         builder.appendHomiesBadges(userID, senderIsCurrentUser);
@@ -3777,6 +3795,14 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
         {
             return QStringLiteral("sn");
         }
+        if (flags.has(MessageElementFlag::BadgeJilTV))
+        {
+            return QStringLiteral("jt");
+        }
+        if (flags.has(MessageElementFlag::BadgeChatlee))
+        {
+            return QStringLiteral("cl");
+        }
         if (flags.has(MessageElementFlag::BadgeBadgeHQ))
         {
             return QStringLiteral("bh");
@@ -3830,9 +3856,10 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
     }
     const auto customRankCount = requestedRanks.size();
     const auto defaultRank = [](const QString &slot) {
-        static constexpr std::array<QStringView, 18> order{
+        static constexpr std::array<QStringView, 20> order{
             u"ta", u"ts", u"tv", u"tp", u"c",  u"ff", u"fa", u"bt", u"bl",
-            u"jc", u"wy", u"bh", u"sn", u"mo", u"m",  u"7",  u"hc", u"hs",
+            u"jc", u"wy", u"bh", u"sn", u"jt", u"cl", u"mo", u"m",  u"7",
+            u"hc", u"hs",
         };
         return static_cast<int>(std::ranges::find(order, slot) - order.begin());
     };
@@ -3852,6 +3879,130 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
                              customRankCount + defaultRank(rightSlot));
                          return leftRank < rightRank;
                      });
+}
+
+MessagePtrMut MessageBuilder::withFreshBadges(const MessagePtr &old,
+                                              bool senderIsCurrentUser)
+{
+    if (old == nullptr || old->userID.isEmpty() ||
+        old->flags.hasAny({MessageFlag::System, MessageFlag::Timeout,
+                           MessageFlag::Whisper}))
+    {
+        return nullptr;
+    }
+
+    // Badges that come from other apps' lists, looked up by user ID
+    const MessageElementFlags redone{
+        MessageElementFlag::BadgeChatterino,  MessageElementFlag::BadgeFfzAp,
+        MessageElementFlag::BadgeBttv,        MessageElementFlag::BadgeBluzyrino,
+        MessageElementFlag::BadgeJilChat,     MessageElementFlag::BadgeWydios,
+        MessageElementFlag::BadgeBadgeHQ,     MessageElementFlag::BadgeStreamNook,
+        MessageElementFlag::BadgeMoltorino,   MessageElementFlag::BadgeSevenTV,
+        MessageElementFlag::BadgeHomiesSupporter,
+        MessageElementFlag::BadgeHomiesCustom,
+        MessageElementFlag::BadgeJilTV,       MessageElementFlag::BadgeChatlee,
+    };
+    const MessageElementFlags anyBadge{MessageElementFlag::Badges};
+
+    const auto &elements = old->elements;
+    size_t usernameAt = elements.size();
+    for (size_t i = 0; i < elements.size(); ++i)
+    {
+        if (elements[i]->getFlags().hasAny({MessageElementFlag::Username,
+                                            MessageElementFlag::Pronouns}))
+        {
+            usernameAt = i;
+            break;
+        }
+    }
+    if (usernameAt == elements.size())
+    {
+        return nullptr;
+    }
+    // The badges sit together, right before the pronouns or the name
+    size_t start = usernameAt;
+    while (start > 0 && elements[start - 1]->getFlags().hasAny(anyBadge))
+    {
+        --start;
+    }
+
+    const auto keyOf = [](const MessageElement &element) {
+        QString key = QString::number(qulonglong(element.getFlags().value()));
+        if (const auto *badge = dynamic_cast<const BadgeElement *>(&element);
+            badge != nullptr && badge->getEmote() != nullptr)
+        {
+            key += u':' + badge->getEmote()->name.string;
+        }
+        return key;
+    };
+
+    QStringList before;
+    for (size_t i = start; i < usernameAt; ++i)
+    {
+        const auto *text = dynamic_cast<const TextElement *>(elements[i].get());
+        if (text != nullptr && elements[i]->getFlags().has(
+                                   MessageElementFlag::BadgeChannelAuthority))
+        {
+            // Some badges were folded into "+N": they can't be told apart now
+            return nullptr;
+        }
+        if (elements[i]->getFlags().hasAny(redone))
+        {
+            before.append(keyOf(*elements[i]));
+        }
+    }
+
+    MessageBuilder fresh;
+    const auto &userID = old->userID;
+    fresh.appendChatterinoBadges(userID);
+    fresh.appendFfzApBadge(userID);
+    fresh.appendBttvBadges(userID);
+    fresh.appendBluzyrinoBadges(userID);
+    fresh.appendJilChatBadges(userID);
+    fresh.appendWydiosBadges(userID);
+    fresh.appendBadgeHQBadges(userID);
+    fresh.appendStreamNookBadges(userID);
+    fresh.appendJilTVBadge(old->channelName, old->loginName);
+    fresh.appendChatleeBadge(userID);
+    fresh.appendMoltorinoBadges(userID);
+    fresh.appendSeventvBadges(userID);
+    fresh.appendHomiesBadges(userID, senderIsCurrentUser);
+
+    QStringList after;
+    for (const auto &element : fresh.message().elements)
+    {
+        after.append(keyOf(*element));
+    }
+    std::sort(before.begin(), before.end());
+    std::sort(after.begin(), after.end());
+    if (before == after)
+    {
+        return nullptr;
+    }
+
+    auto message = old->clone();
+    auto &target = message->elements;
+    MessageBuilder block;
+    for (size_t i = start; i < usernameAt; ++i)
+    {
+        if (!target[i]->getFlags().hasAny(redone))
+        {
+            block.message().elements.push_back(std::move(target[i]));
+        }
+    }
+    for (auto &element : fresh.message().elements)
+    {
+        block.message().elements.push_back(std::move(element));
+    }
+    block.applyVanityBadgeLayout(userID, 0);
+    block.collapseBadges(0);
+
+    target.erase(target.begin() + static_cast<ptrdiff_t>(start),
+                 target.begin() + static_cast<ptrdiff_t>(usernameAt));
+    target.insert(target.begin() + static_cast<ptrdiff_t>(start),
+                  std::make_move_iterator(block.message().elements.begin()),
+                  std::make_move_iterator(block.message().elements.end()));
+    return message;
 }
 
 void MessageBuilder::collapseBadges(size_t firstBadge)
@@ -4037,6 +4188,29 @@ void MessageBuilder::appendStreamNookBadges(const QString &userID)
     }
 }
 
+void MessageBuilder::appendJilTVBadge(const QString &channelName,
+                                      const QString &login)
+{
+    if (auto badge = JilTV::instance().getBadge(channelName, login))
+    {
+        this->emplace<BadgeElement>(badge, MessageElementFlag::BadgeJilTV);
+        this->message().externalBadges.emplace_back(badge->name.string);
+    }
+}
+
+void MessageBuilder::appendChatleeBadge(const QString &userID)
+{
+    if (!getSettings()->showBadgesChatlee)
+    {
+        return;
+    }
+    if (auto badge = ChatleeBadges::instance().getBadge(userID))
+    {
+        this->emplace<BadgeElement>(badge, MessageElementFlag::BadgeChatlee);
+        this->message().externalBadges.emplace_back(badge->name.string);
+    }
+}
+
 void MessageBuilder::appendSeventvBadges(const QString &userID)
 {
     if (auto badge = getApp()->getSeventvBadges()->getBadge({userID}))
@@ -4126,6 +4300,24 @@ void MessageBuilder::appendMoltorinoBadges(const QString &userID)
                                     MessageElementFlag::BadgeMoltorino);
         this->message().externalBadges.emplace_back(badge.emote->name.string);
         return;
+    }
+
+    // No Solrino badge: a small Solrino logo says they use Solrino
+    if (getSettings()->solrinoShowSolrinoUsers && provider->usesSolrino(userID))
+    {
+        static const auto icon = [] {
+            QPixmap logo(QStringLiteral(":/icon.png"));
+            logo = logo.scaled(36, 36, Qt::KeepAspectRatio,
+                               Qt::SmoothTransformation);
+            return std::make_shared<const Emote>(Emote{
+                .name = EmoteName{QStringLiteral("solrino-user")},
+                .images = ImageSet{Image::fromResourcePixmap(logo, 0.5)},
+                .tooltip = Tooltip{QStringLiteral("Uses Solrino")},
+                .homePage = Url{QStringLiteral(
+                    "https://solrino.solrino-badge-server.workers.dev")},
+            });
+        }();
+        this->emplace<BadgeElement>(icon, MessageElementFlag::BadgeMoltorino);
     }
 }
 

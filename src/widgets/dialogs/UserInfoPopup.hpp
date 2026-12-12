@@ -365,6 +365,7 @@ private:
         QWidget *identityPaint = nullptr;
         // Their 7TV paint, shown too when they also wear a Solrino paint
         QWidget *identitySeventvPaint = nullptr;
+        QWidget *identityJilTVPaint = nullptr;
         DrawnButton *userActions = nullptr;
 
         LiveIndicator *liveIndicator = nullptr;

@@ -559,6 +559,7 @@ YouTubeMessage parseYouTubeMessage(const QJsonObject &object)
                     .toObject()
                     .value(QStringLiteral("retractedMessageId"))
                     .toString();
+            message.text = QStringLiteral("[message retracted]");
         }
 
         if (message.id.isEmpty())

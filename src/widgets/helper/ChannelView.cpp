@@ -1998,6 +1998,7 @@ ChannelView::ChannelView(InternalCtor /*tag*/, QWidget *parent, Split *split,
 
 ChannelView::~ChannelView()
 {
+    this->reportOnScreen(false);
     this->releaseVideoWallpaper();
 
     delete this->tooltipWidget_;
@@ -2069,6 +2070,17 @@ void ChannelView::initializeScrollbar()
         else
         {
             this->layoutQueued_ = true;
+        }
+        // At the very top of a chat: load the history before it
+        if (this->context_ == Context::None && this->isVisible() &&
+            this->scrollBar_->getCurrentValue() <= 0.5 &&
+            this->scrollBar_->getMaximum() > 1)
+        {
+            if (auto *twitch = dynamic_cast<TwitchChannel *>(
+                    this->underlyingChannel_.get()))
+            {
+                twitch->loadOlderMessages();
+            }
         }
     });
 }
@@ -2661,6 +2673,8 @@ void ChannelView::showEvent(QShowEvent * /*event*/)
 
     this->materializeMessageLayouts();
 
+    this->reportOnScreen(true);
+
     if (this->layoutQueued_)
     {
         this->performLayout(false, true);
@@ -3077,9 +3091,41 @@ void ChannelView::scrollToFollowedEdge(bool animate)
 
 bool ChannelView::canReleaseHiddenMessageLayouts() const
 {
+    return this->canReleaseHiddenMessageLayouts(
+        this->channel_ ? this->channel_->countMessages() : 0);
+}
+
+bool ChannelView::canReleaseHiddenMessageLayouts(size_t messageCount) const
+{
+    // Judged by the messages it holds, not how many it could hold: with a big
+    // history setting every split could hold more than this, and then hidden
+    // tabs kept every message laid out
     return this->split_ != nullptr && this->parentWidget() == this->split_ &&
            this->context_ == Context::None &&
-           this->messagesLimit_ <= MAX_SYNCHRONOUS_VIRTUALIZED_LAYOUTS;
+           messageCount <= MAX_SYNCHRONOUS_VIRTUALIZED_LAYOUTS;
+}
+
+void ChannelView::reportOnScreen(bool onScreen)
+{
+    ChannelPtr current;
+    if (onScreen && this->context_ == Context::None)
+    {
+        current = this->underlyingChannel_;
+    }
+    const auto previous = this->onScreenChannel_.lock();
+    if (previous == current)
+    {
+        return;
+    }
+    if (auto *twitch = dynamic_cast<TwitchChannel *>(previous.get()))
+    {
+        twitch->viewHidden();
+    }
+    this->onScreenChannel_ = current;
+    if (auto *twitch = dynamic_cast<TwitchChannel *>(current.get()))
+    {
+        twitch->viewShown();
+    }
 }
 
 void ChannelView::materializeMessageLayouts()
@@ -3612,12 +3658,14 @@ void ChannelView::setChannel(const ChannelPtr &underlyingChannel,
     this->proxyConnections_.clear();
 
     const bool shouldMaterialize =
-        !this->canReleaseHiddenMessageLayouts() || this->isVisible() ||
+        !this->canReleaseHiddenMessageLayouts(snapshot.size()) ||
+        this->isVisible() ||
         (this->messageLayoutsMaterialized_ && this->paused());
 
     this->messageLayoutsMaterialized_ = true;
     this->resetMessageState();
     this->underlyingChannel_ = underlyingChannel;
+    this->reportOnScreen(this->isVisible());
 
     /// make copy of channel and expose
     this->channel_ = std::make_unique<Channel>(underlyingChannel->getName(),
@@ -3748,6 +3796,13 @@ void ChannelView::setChannel(const ChannelPtr &underlyingChannel,
             underlyingChannel->messagesCleared, [this] {
                 this->setAutoModReviewSelectedKey({});
                 this->clearMessages();
+            });
+
+        this->channelConnections_.managedConnect(
+            underlyingChannel->messagesTrimmed, [this] {
+                // Only happens to chats not on screen; rebuilds from what's
+                // left, which also lets go of the dropped messages here
+                this->refilterMessages();
             });
     }
 
@@ -5163,6 +5218,13 @@ void ChannelView::messagePrepended(MessagePtr &message,
 
 void ChannelView::messageAddedAtStart(std::vector<MessagePtr> &messages)
 {
+    // Older history makes the channel hold more: hold as many here too
+    if (const auto limit = this->channel_->messageLimit();
+        limit > this->messagesLimit_)
+    {
+        this->messagesLimit_ = limit;
+        this->messages_.growLimit(limit);
+    }
     if (!this->messageLayoutsMaterialized_)
     {
         const auto retained = this->channel_->countMessages();
@@ -8325,6 +8387,7 @@ void ChannelView::mouseDoubleClickEvent(QMouseEvent *event)
 
 void ChannelView::hideEvent(QHideEvent * /*event*/)
 {
+    this->reportOnScreen(false);
     this->wallpaperPixmap_.reset();
     this->releaseVideoWallpaper();
     this->wallpaperCacheKey_.clear();
@@ -9442,6 +9505,7 @@ void ChannelView::openReactionPicker(const MessagePtr &message, QPoint at)
                     emote = channel->seventvEmote(name);
                     if (!emote) emote = channel->bttvEmote(name);
                     if (!emote) emote = channel->ffzEmote(name);
+                    if (!emote) emote = channel->jilTVEmote(name);
                     if (!emote) emote = channel->twitchEmote(name);
                 }
                 if (!emote) emote = getApp()->getSeventvEmotes()->globalEmote(name);

@@ -1136,6 +1136,11 @@ namespace {
         reward.isInStock = obj.value("isInStock").toBool(true);
         reward.isUserInputRequired =
             obj.value("isUserInputRequired").toBool(false);
+        const auto limited = [&obj](const char *key) {
+            return obj.value(key).toObject().value("isEnabled").toBool(false);
+        };
+        reward.limitedPerStream = limited("maxPerStreamSetting") ||
+                                  limited("maxPerUserPerStreamSetting");
         return reward;
     }
 

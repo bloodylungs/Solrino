@@ -2267,6 +2267,17 @@ void TextLayoutElement::paintText(QPainter &painter, bool paintHighlights)
         QPointF pivot(this->getRect().x(), this->getRect().y() + metrics.ascent());
         painter.drawText(pivot, text);
     }
+    if (this->getCreator().isStruckOut())
+    {
+        // On through the space after the word, so it's one line
+        const auto y = this->getRect().bottom() - metrics.descent() -
+                       (metrics.ascent() * 0.32);
+        const auto right =
+            this->getRect().right() +
+            (this->hasTrailingSpace() ? metrics.horizontalAdvance(u' ') : 0);
+        painter.setPen(QPen(this->color_, std::max(1.F, this->scale_)));
+        painter.drawLine(QPointF(this->getRect().x(), y), QPointF(right, y));
+    }
     if (paintHighlights)
     {
         this->paintMatchTextPaints(painter, 0.0, false);

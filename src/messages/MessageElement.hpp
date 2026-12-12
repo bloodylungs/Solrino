@@ -113,6 +113,10 @@ enum class MessageElementFlag : int64_t {
     BadgeWydios = (1LL << 45),
 
     BadgeBadgeHQ = (1LL << 46),
+    /// Badges from JilTV (jiltv.app), not the JilChat app
+    BadgeJilTV = (1LL << 47),
+    /// Badges from Chatlee
+    BadgeChatlee = (1LL << 48),
     /// Badges from StreamNook
     BadgeStreamNook = (1LL << 60),
 
@@ -124,7 +128,7 @@ enum class MessageElementFlag : int64_t {
              BadgeFfz | BadgeFfzAp | BadgeSharedChannel | BadgeBttv |
              BadgeHomiesSupporter | BadgeHomiesCustom | BadgeMoltorino |
              BadgeBluzyrino | BadgeJilChat | BadgeWydios | BadgeBadgeHQ |
-             BadgeStreamNook,
+             BadgeStreamNook | BadgeJilTV | BadgeChatlee,
 
     ChannelName = (1LL << 20),
 
@@ -224,6 +228,16 @@ public:
     MessageElementFlags getFlags() const;
     void addFlags(MessageElementFlags flags);
 
+    /// Draws a line through the text, for deleted messages
+    void setStruckOut(bool value)
+    {
+        this->struckOut_ = value;
+    }
+    bool isStruckOut() const
+    {
+        return this->struckOut_;
+    }
+
     virtual void addToContainer(MessageLayoutContainer &container,
                                 const MessageLayoutContext &ctx) = 0;
 
@@ -246,6 +260,7 @@ protected:
     MessageElement(MessageElementFlags flags);
     bool trailingSpace = true;
     bool hasTooltipOverride_ = false;
+    bool struckOut_ = false;
 
     void cloneFrom(const MessageElement &source);
     virtual const QString &getDefaultTooltip() const;

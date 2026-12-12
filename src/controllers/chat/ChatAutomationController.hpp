@@ -117,6 +117,9 @@ struct ChatAutomation {
     bool useBotBadge = false;
     bool caseSensitive = false;
     bool includeCaught = false;
+    /// Leave messages from mods (and the streamer), or from VIPs, alone
+    bool skipModerators = false;
+    bool skipVips = false;
     bool randomResponse = false;
     bool use12HourTime = false;
 };
@@ -326,6 +329,8 @@ struct Serialize<chatterino::ChatAutomation> {
         chatterino::rj::set(object, "useBotBadge", value.useBotBadge, a);
         chatterino::rj::set(object, "caseSensitive", value.caseSensitive, a);
         chatterino::rj::set(object, "includeCaught", value.includeCaught, a);
+        chatterino::rj::set(object, "skipModerators", value.skipModerators, a);
+        chatterino::rj::set(object, "skipVips", value.skipVips, a);
         chatterino::rj::set(object, "randomResponse", value.randomResponse, a);
         chatterino::rj::set(object, "use12HourTime", value.use12HourTime, a);
         return object;

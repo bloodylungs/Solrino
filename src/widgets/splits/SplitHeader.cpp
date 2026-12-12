@@ -2727,6 +2727,7 @@ void SplitHeader::reloadChannelEmotes()
         twitchChannel->refreshFFZChannelEmotes(true);
         twitchChannel->refreshBTTVChannelEmotes(true);
         twitchChannel->refreshSevenTVChannelEmotes(true);
+        twitchChannel->refreshJilTVChannelEmotes();
     }
     else if (auto *kc = dynamic_cast<KickChannel *>(channel.get()))
     {

@@ -1,4 +1,5 @@
 #include "widgets/settingspages/MoltorinoPage.hpp"
+#include "widgets/settingspages/SolrinoProfileSettings.hpp"
 
 #include "widgets/dialogs/SolrinoWrappedDialog.hpp"
 #include "common/network/NetworkRequest.hpp"
@@ -1029,6 +1030,11 @@ MoltorinoPage::MoltorinoPage()
                                      "month"});
     }
 
+    view->addTitle("Your profile");
+    view->addWidget(makeSolrinoProfileSettings(this),
+                    {"profile", "picture", "pfp", "avatar", "7tv", "twitch",
+                     "bio"});
+
     view->addTitle("Authentication");
     view->addDescription(
         "Sign in to use Solrino features such as pins, polls, predictions, "
@@ -1954,6 +1960,17 @@ MoltorinoPage::MoltorinoPage()
         ->setTooltip("{user} becomes the raider's name. Use the command your "
                      "channel's bot listens to. Twitch's own /shoutout is "
                      "sent as well, in case there's no bot.")
+        ->conditionallyEnabledBy(s.solrinoAutoShoutoutRaids)
+        ->addTo(*this->moderationView_);
+    SettingWidget::intInput("Only for raids with at least this many viewers",
+                            s.solrinoRaidShoutoutMinViewers,
+                            {
+                                .min = 0,
+                                .max = 100'000,
+                                .singleStep = 1,
+                            })
+        ->setTooltip("Smaller raids get no shoutout. For example, at 15 a raid "
+                     "with 5 viewers is skipped. 0 shouts out every raid.")
         ->conditionallyEnabledBy(s.solrinoAutoShoutoutRaids)
         ->addTo(*this->moderationView_);
 

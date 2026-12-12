@@ -1,3 +1,4 @@
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
 
 #include "providers/moltorino/SolrinoPaints.hpp"
@@ -210,17 +211,12 @@ std::shared_ptr<Paint> SeventvPaints::getPaint(const QString &userName,
         }
     }
 
-    std::shared_lock lock(this->mutex_);
-
-    const auto &assignments =
-        kick ? this->kickPaintMap_ : this->twitchPaintMap_;
-    const auto assignment = assignments.find(userName.toLower());
-    if (assignment == assignments.end())
+    if (auto paint = this->getSeventvOnlyPaint(userName, kick))
     {
-        return nullptr;
+        return paint;
     }
-    const auto paint = this->knownPaints_.find(assignment->second);
-    return paint == this->knownPaints_.end() ? nullptr : paint->second;
+    // JilTV paints show on people who wear neither
+    return kick ? nullptr : JilTV::instance().getPaint(userName);
 }
 
 std::shared_ptr<Paint> SeventvPaints::getSeventvOnlyPaint(

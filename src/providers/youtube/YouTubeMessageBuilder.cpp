@@ -566,6 +566,51 @@ std::pair<MessagePtrMut, HighlightAlert> YouTubeMessageBuilder::makeChatMessage(
     return {builder.release(), alert};
 }
 
+MessagePtrMut YouTubeMessageBuilder::makeDeleted(const MessagePtr &message,
+                                                 const YouTubeMessage &deletion)
+{
+    if (message == nullptr || message->flags.has(MessageFlag::System))
+    {
+        return nullptr;
+    }
+    auto deleted = message->clone();
+    auto &elements = deleted->elements;
+    // Nobody can reply to it anymore
+    std::erase_if(elements, [](const auto &element) {
+        return element->getFlags().has(MessageElementFlag::ReplyButton);
+    });
+    for (const auto &element : elements)
+    {
+        const auto flags = element->getFlags();
+        if (element->isStruckOut())
+        {
+            return nullptr;
+        }
+        if (flags.has(MessageElementFlag::Text) &&
+            !flags.hasAny({MessageElementFlag::Username,
+                           MessageElementFlag::RepliedMessage}))
+        {
+            element->setStruckOut(true);
+        }
+    }
+    // YouTube says when people took back their own message
+    const bool bySender =
+        deletion.text.contains(u"retract", Qt::CaseInsensitive);
+    auto note = std::make_unique<TextElement>(
+        bySender ? u"[deleted by sender]"_s : u"[deleted by mod]"_s,
+        MessageElementFlags{MessageElementFlag::Text,
+                            MessageElementFlag::IgnoreExactMatch},
+        MessageColor(QColor(0xff, 0x4d, 0x55)), FontStyle::ChatMediumSmall);
+    // So deleting it twice doesn't add the note twice
+    elements.push_back(
+        std::make_unique<LinebreakElement>(MessageElementFlag::Text));
+    elements.back()->setStruckOut(true);
+    elements.push_back(std::move(note));
+    deleted->flags.set(MessageFlag::Disabled, MessageFlag::InvalidReplyTarget,
+                       MessageFlag::DoNotLog);
+    return deleted;
+}
+
 MessagePtrMut YouTubeMessageBuilder::makeSystemEvent(
     YouTubeChannel *channel, const YouTubeMessage &source)
 {

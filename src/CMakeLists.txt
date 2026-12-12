@@ -482,6 +482,12 @@ set(SOURCE_FILES
         providers/jilchat/JilChatBadges.cpp
         providers/jilchat/JilChatBadges.hpp
 
+        providers/jiltv/JilTV.cpp
+        providers/jiltv/JilTV.hpp
+
+        providers/chatlee/ChatleeBadges.cpp
+        providers/chatlee/ChatleeBadges.hpp
+
         providers/wydios/WydiosBadges.cpp
         providers/wydios/WydiosBadges.hpp
 
@@ -1096,6 +1102,10 @@ set(SOURCE_FILES
         widgets/helper/AutoModReviewBar.hpp
         widgets/splits/SolrinoQuickGames.cpp
         widgets/splits/SolrinoQuickGames.hpp
+        singletons/SolrinoBadgeRefresh.cpp
+        widgets/settingspages/SolrinoProfileSettings.cpp
+        widgets/settingspages/SolrinoProfileSettings.hpp
+        singletons/SolrinoBadgeRefresh.hpp
         singletons/SolrinoDiscordPresence.cpp
         singletons/SolrinoDiscordPresence.hpp
         providers/moltorino/MoltorinoOriginalBadges.cpp
@@ -1203,6 +1213,10 @@ set(SOURCE_FILES
         widgets/settingspages/CustomizationPage.hpp
         widgets/dialogs/SolrinoBadgeGifts.cpp
         widgets/dialogs/SolrinoBadgeGifts.hpp
+        widgets/dialogs/BadgeRotationDialog.cpp
+        widgets/dialogs/BadgeRotationDialog.hpp
+        widgets/helper/ChatStatsPanel.cpp
+        widgets/helper/ChatStatsPanel.hpp
         widgets/dialogs/SolrinoGiftDialog.cpp
         widgets/dialogs/SolrinoGiftDialog.hpp
         widgets/dialogs/SolrinoMessagesWindow.cpp
@@ -1292,6 +1306,11 @@ set_source_files_properties(providers/moltorino/MoltorinoUpdater.cpp PROPERTIES
 )
 
 add_library(${LIBRARY_PROJECT} OBJECT ${SOURCE_FILES})
+
+if (APPLE)
+    # Solrino messages keep their key in the Keychain
+    target_link_libraries(${LIBRARY_PROJECT} PUBLIC "-framework Security" "-framework CoreFoundation")
+endif()
 
 
 add_library(moltorino-tiktok-login STATIC
@@ -1571,7 +1590,7 @@ if (BUILD_APP)
                     "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/licenses/WebView2.txt" VERBATIM)
         endif()
     elseif(APPLE)
-        set(media_install_dir bin/Moltorino7.app/Contents/MacOS/support/media)
+        set(media_install_dir bin/Solrino.app/Contents/MacOS/support/media)
     else()
         set(media_install_dir bin/support/media)
     endif()
@@ -1690,9 +1709,9 @@ if (BUILD_APP)
             set(_velopack_license_destination licenses)
             set(_velopack_identity_destination .)
         elseif(APPLE)
-            set(_velopack_runtime_destination bin/Moltorino7.app/Contents/Frameworks)
-            set(_velopack_license_destination bin/Moltorino7.app/Contents/Resources/licenses)
-            set(_velopack_identity_destination bin/Moltorino7.app/Contents/MacOS)
+            set(_velopack_runtime_destination bin/Solrino.app/Contents/Frameworks)
+            set(_velopack_license_destination bin/Solrino.app/Contents/Resources/licenses)
+            set(_velopack_identity_destination bin/Solrino.app/Contents/MacOS)
         else()
             set(_velopack_runtime_destination lib)
             set(_velopack_license_destination share/licenses/moltorino)

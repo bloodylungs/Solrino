@@ -81,55 +81,67 @@ bool BadgeRegistry::isBadgeAssigned(const QString &id) const
 void BadgeRegistry::assignBadgeToUser(const QString &badgeID,
                                       const UserId &userID)
 {
-    const std::unique_lock lock(this->mutex_);
+    {
+        const std::unique_lock lock(this->mutex_);
 
-    this->badgeMap_[userID.string] = badgeID;
+        this->badgeMap_[userID.string] = badgeID;
+    }
+    this->badgesChanged.invoke();
 }
 
 void BadgeRegistry::assignBadgeToUsers(
     const QString &badgeID, std::span<const seventv::eventapi::User> users)
 {
-    const std::unique_lock lock(this->mutex_);
-
-    for (const auto &user : users)
     {
-        std::visit(variant::Overloaded{
-                       [&](const seventv::eventapi::TwitchUser &u) {
-                           this->badgeMap_[u.id] = badgeID;
+        const std::unique_lock lock(this->mutex_);
+
+        for (const auto &user : users)
+        {
+            std::visit(variant::Overloaded{
+                           [&](const seventv::eventapi::TwitchUser &u) {
+                               this->badgeMap_[u.id] = badgeID;
+                           },
+                           [&](const seventv::eventapi::KickUser &u) {
+                               this->kickBadgeMap_[u.id] = badgeID;
+                           },
                        },
-                       [&](const seventv::eventapi::KickUser &u) {
-                           this->kickBadgeMap_[u.id] = badgeID;
-                       },
-                   },
-                   user);
+                       user);
+        }
     }
+    this->badgesChanged.invoke();
 }
 
 void BadgeRegistry::clearBadgeFromUser(const QString &badgeID,
                                        const UserId &userID)
 {
-    const std::unique_lock lock(this->mutex_);
+    {
+        const std::unique_lock lock(this->mutex_);
 
-    clearIfEquals(this->badgeMap_, userID.string, badgeID);
+        clearIfEquals(this->badgeMap_, userID.string, badgeID);
+    }
+    this->badgesChanged.invoke();
 }
 
 void BadgeRegistry::clearBadgeFromUsers(
     const QString &badgeID, std::span<const seventv::eventapi::User> users)
 {
-    const std::unique_lock lock(this->mutex_);
-
-    for (const auto &user : users)
     {
-        std::visit(variant::Overloaded{
-                       [&](const seventv::eventapi::TwitchUser &u) {
-                           clearIfEquals(this->badgeMap_, u.id, badgeID);
+        const std::unique_lock lock(this->mutex_);
+
+        for (const auto &user : users)
+        {
+            std::visit(variant::Overloaded{
+                           [&](const seventv::eventapi::TwitchUser &u) {
+                               clearIfEquals(this->badgeMap_, u.id, badgeID);
+                           },
+                           [&](const seventv::eventapi::KickUser &u) {
+                               clearIfEquals(this->kickBadgeMap_, u.id, badgeID);
+                           },
                        },
-                       [&](const seventv::eventapi::KickUser &u) {
-                           clearIfEquals(this->kickBadgeMap_, u.id, badgeID);
-                       },
-                   },
-                   user);
+                       user);
+        }
     }
+    this->badgesChanged.invoke();
 }
 
 QString BadgeRegistry::registerBadge(const QJsonObject &badgeJson,

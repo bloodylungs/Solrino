@@ -279,12 +279,27 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         {{"3", "3"}, {"5", "5"}, {"8", "8"}, {"10", "10"}, {"12", "12"}})
         ->addTo(layout);
 
+#ifdef Q_OS_WIN
+    // Docking finds the browser's window with Windows' own tools
     SettingWidget::checkbox("Drag Solrino onto Twitch chat to dock it",
                             s.solrinoDockOverTwitchChat)
         ->setTooltip("Drag the window onto the chat on a Twitch page in your "
                      "browser and let go. Solrino sits exactly over it, "
                      "follows the browser and shows the same channel. Drag "
                      "it away to put it back.")
+        ->addTo(layout);
+#endif
+
+    SettingWidget::checkbox("Show a Solrino icon next to people who use Solrino",
+                            s.solrinoShowSolrinoUsers)
+        ->setTooltip("A small Solrino logo by the names of people who use "
+                     "Solrino, unless they turned it off. People with a "
+                     "Solrino badge already show one, so they don't get it.")
+        ->addTo(layout);
+    SettingWidget::checkbox("Let others see that I use Solrino",
+                            s.solrinoShareUsingSolrino)
+        ->setTooltip("Others on Solrino see a small Solrino icon next to your "
+                     "name. Turn it off to hide it.")
         ->addTo(layout);
 
     SettingWidget::checkbox("Show Solrino as your Discord activity",
@@ -948,6 +963,12 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->addKeywords({"bttv"})
         ->addTo(layout);
 
+    SettingWidget::checkbox("Show JilTV emotes", s.enableJilTVEmotes)
+        ->addKeywords({"jiltv", "jil"})
+        ->setTooltip("Emotes channels added on jiltv.app, and JilTV's global "
+                     "ones.")
+        ->addTo(layout);
+
     SettingWidget::checkbox("Show FrankerFaceZ global emotes",
                             s.enableFFZGlobalEmotes)
         ->addKeywords({"ffz"})
@@ -1436,6 +1457,18 @@ void GeneralPage::initLayout(GeneralPageView &layout)
                      "public badge list; nothing is sent to it.")
         ->addTo(layout);
 
+    SettingWidget::checkbox("JilTV", s.showBadgesJilTV)
+        ->addKeywords({"jiltv", "jil"})
+        ->setTooltip("Badges from jiltv.app. To find them, JilTV is asked what "
+                     "the people chatting in your open channels wear. Nothing "
+                     "is sent while JilTV badges and paints are both off.")
+        ->addTo(layout);
+    SettingWidget::checkbox("Chatlee", s.showBadgesChatlee)
+        ->addKeywords({"chatlee"})
+        ->setTooltip("Badges from Chatlee. Solrino only reads Chatlee's "
+                     "public badge list; nothing is sent to it.")
+        ->addTo(layout);
+
     SettingWidget::checkbox("BadgeHQ", s.showBadgesBadgeHQ)
         ->addKeywords({"badgehq", "badge hq", "supporter", "founder"})
         ->setTooltip("Supporter and Founder badges from BadgeHQ. Nothing is "
@@ -1739,6 +1772,12 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->addTo(layout);
 
     SettingWidget::checkbox("Display 7TV Paints", s.displaySevenTVPaints)
+        ->addTo(layout);
+    SettingWidget::checkbox("Display JilTV Paints", s.showJilTVPaints)
+        ->addKeywords({"jiltv", "jil"})
+        ->setTooltip("Name paints from jiltv.app, on people who don't wear a "
+                     "Solrino or 7TV paint. Needs \"Display 7TV Paints\" on.")
+        ->conditionallyEnabledBy(s.displaySevenTVPaints)
         ->addTo(layout);
     SettingWidget::checkbox("Display 7TV Paint Shadows",
                             s.displaySevenTVPaintShadows)

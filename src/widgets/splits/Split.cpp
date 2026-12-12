@@ -43,6 +43,7 @@
 #include "widgets/dialogs/UserInfoPopup.hpp"
 #include "widgets/helper/AutoModReviewBar.hpp"
 #include "widgets/helper/ChannelView.hpp"
+#include "widgets/helper/ChatStatsPanel.hpp"
 #include "widgets/helper/DebugPopup.hpp"
 #include "widgets/helper/NotebookTab.hpp"
 #include "widgets/helper/PollBanner.hpp"
@@ -218,6 +219,7 @@ Split::Split(QWidget *parent)
         });
     this->signalHolder_.managedConnect(this->channelChanged, [this] {
         this->updateInputPlaceholder();
+        solrino::ChatStatsPanel::refresh(this);
     });
     this->signalHolder_.managedConnect(
         getApp()->getAccounts()->kick.currentUserChanged, [this] {

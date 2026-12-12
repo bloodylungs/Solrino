@@ -15,6 +15,11 @@ class YouTubeChannel;
 class YouTubeMessageBuilder : public MessageBuilder
 {
 public:
+    /// `message` with its text struck out and a note that it was deleted.
+    /// nullptr if it already is, or has nothing to strike out.
+    static MessagePtrMut makeDeleted(const MessagePtr &message,
+                                     const YouTubeMessage &deletion);
+
     static std::pair<MessagePtrMut, HighlightAlert> makeMessage(
         YouTubeChannel *channel, const YouTubeMessage &message);
 

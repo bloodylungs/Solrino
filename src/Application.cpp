@@ -29,7 +29,9 @@
 #include "providers/bttv/BttvEmotes.hpp"
 #include "providers/ffz/FfzEmotes.hpp"
 #include "providers/ffzap/FfzApBadges.hpp"
+#include "providers/chatlee/ChatleeBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
+#include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
 #include "providers/kick/KickChatServer.hpp"
 #include "providers/links/LinkResolver.hpp"
@@ -86,6 +88,7 @@
 #include "singletons/Theme.hpp"
 #include "singletons/Toasts.hpp"
 #include "singletons/SolrinoDiscordPresence.hpp"
+#include "singletons/SolrinoBadgeRefresh.hpp"
 #include "widgets/dialogs/SolrinoBadgeGifts.hpp"
 #include "providers/moltorino/SolrinoMessages.hpp"
 #include "widgets/dialogs/SolrinoTools.hpp"
@@ -347,6 +350,8 @@ void Application::initialize(Settings &settings, const Modes &modes,
     SolrinoDiscordPresence::instance().start();
     MoltorinoOriginalBadges::instance().start();
     StreamNookBadges::instance().start();
+    JilTV::instance().start();
+    ChatleeBadges::instance().start();
 
     {
         auto &s = *getSettings();
@@ -469,6 +474,7 @@ int Application::run()
     if (!this->args_.isFramelessEmbed)
     {
         solrino::startBadgeGifts();
+        startSolrinoBadgeRefresh();
         SolrinoMessages::instance().start();
         solrino::startUnbanRequestWatcher();
         startSolrinoNowPlayingOverlay();

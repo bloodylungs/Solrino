@@ -408,6 +408,10 @@ public:
     BoolSetting showBadgesWydios = {"/appearance/badges/wydios", false}; // False because it's my self-project that not many users use
     BoolSetting showBadgesBadgeHQ = {"/appearance/badges/badgehq", true};
     BoolSetting showBadgesStreamNook = {"/appearance/badges/streamnook", true};
+    BoolSetting showBadgesJilTV = {"/appearance/badges/jiltv", true};
+    BoolSetting showBadgesChatlee = {"/appearance/badges/chatlee", true};
+    /// JilTV paints, for people without a Solrino or 7TV paint
+    BoolSetting showJilTVPaints = {"/appearance/jilTVPaints", true};
     BoolSetting useCustomFfzModeratorBadges = {
         "/appearance/badges/useCustomFfzModeratorBadges", true};
     BoolSetting useCustomFfzVipBadges = {
@@ -607,6 +611,8 @@ public:
 
     BoolSetting enableBTTVGlobalEmotes = {"/emotes/bttv/global", true};
     BoolSetting enableBTTVChannelEmotes = {"/emotes/bttv/channel", true};
+    /// JilTV's channel and global emotes
+    BoolSetting enableJilTVEmotes = {"/emotes/jiltv", true};
     BoolSetting enableBTTVLiveUpdates = {"/emotes/bttv/liveupdates", true};
     BoolSetting sendBTTVActivity = {"/emotes/bttv/sendActivity", true};
     BoolSetting enableFFZGlobalEmotes = {"/emotes/ffz/global", true};
@@ -1199,6 +1205,10 @@ public:
     QStringSetting solrinoSkippedVersion{"/solrino/skippedVersion", ""};
     BoolSetting solrinoDiscordPresence{"/solrino/discord/enabled", true};
     BoolSetting solrinoDiscordShowChat{"/solrino/discord/showChat", true};
+    /// Let others see a small Solrino icon next to your name
+    BoolSetting solrinoShareUsingSolrino{"/solrino/usersIcon/share", true};
+    /// Show that icon next to other people who use Solrino
+    BoolSetting solrinoShowSolrinoUsers{"/solrino/usersIcon/show", true};
     /// Snow along the top of windows in winter
     BoolSetting solrinoTitleBarSnow{"/solrino/titleBarSnow", true};
     BoolSetting solrinoGameBar{"/solrino/gameBar/enabled", true};
@@ -1220,6 +1230,9 @@ public:
     /// The command sent for it. {user} becomes the raider's name.
     QStringSetting solrinoRaidShoutoutCommand{"/solrino/raids/shoutoutCommand",
                                               "!so @{user}"};
+    /// Raids with fewer viewers than this get no shoutout. 0 shouts out all.
+    IntSetting solrinoRaidShoutoutMinViewers{
+        "/solrino/raids/shoutoutMinViewers", 0};
     /// New unban requests appear in chat for streamers and mods
     BoolSetting solrinoUnbanRequestAlerts{"/solrino/unbanRequestAlerts", true};
     /// How the Other Badges tab in /vanity is sorted
@@ -1278,6 +1291,11 @@ public:
         "/solrino/nameColorEveryMessage", ""};
     BoolSetting solrinoRandomBadgeEveryMessage{
         "/solrino/randomBadgeEveryMessage", false};
+    /// Which badges that picks from, as JSON (see BadgeRotation)
+    QStringSetting solrinoBadgeRotation{"/solrino/badgeRotation", ""};
+    /// Channels with the chat stats drawn in the chat itself
+    ChatterinoSetting<QStringList> solrinoChatStatsInChat = {
+        "/solrino/chatStatsInChat", {}};
     /// Stream titles you've saved, newest first, as "channel<TAB>title"
     ChatterinoSetting<QStringList> solrinoRecentTitles = {"/solrino/recentTitles", {}};
     /// Experimental: send chat messages the way the Twitch website does

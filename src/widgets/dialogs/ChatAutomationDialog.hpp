@@ -98,6 +98,8 @@ private:
     QLineEdit *users_{};
     QLabel *usersLabel_{};
     QLineEdit *ignoredUsers_{};
+    QCheckBox *skipModerators_{};
+    QCheckBox *skipVips_{};
     QLineEdit *requiredText_{};
     QLineEdit *excludedText_{};
     QSpinBox *minimumLength_{};

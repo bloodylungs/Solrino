@@ -922,7 +922,8 @@ void IrcMessageHandler::handleUserNoticeMessage(Communi::IrcMessage *message,
     if (message->tag(QStringLiteral("msg-id")).toString() == u"raid"_s)
     {
         solrino::shoutoutRaider(
-            shared, message->tag(QStringLiteral("msg-param-login")).toString());
+            shared, message->tag(QStringLiteral("msg-param-login")).toString(),
+            message->tag(QStringLiteral("msg-param-viewerCount")).toInt());
     }
 }
 
