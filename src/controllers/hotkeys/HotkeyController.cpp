@@ -234,6 +234,18 @@ bool HotkeyController::isDuplicate(std::shared_ptr<Hotkey> hotkey,
     return false;
 }
 
+QString HotkeyController::nameOfHotkeyWith(const QKeySequence &key) const
+{
+    for (const auto &hotkey : this->hotkeys_)
+    {
+        if (hotkey->keySequence() == key)
+        {
+            return hotkey->name();
+        }
+    }
+    return {};
+}
+
 const std::set<QString> &HotkeyController::removedOrDeprecatedHotkeys() const
 {
     return this->removedOrDeprecatedHotkeys_;

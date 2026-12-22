@@ -16,6 +16,7 @@
 #include "messages/Message.hpp"
 #include "messages/MessageBuilder.hpp"
 #include "messages/MessageElement.hpp"
+#include "providers/bttv/BttvPersonalEmotes.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/bttv/BttvEmotes.hpp"
 #include "providers/emoji/Emojis.hpp"
@@ -45,7 +46,9 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QStringBuilder>
+#include <QPainter>
 #include <QTabWidget>
+#include <QTextDocumentFragment>
 
 #include <algorithm>
 #include <iterator>
@@ -417,6 +420,130 @@ std::pair<QString, QStringList> getSearchWordAndTags(const QString &text)
 
 namespace chatterino {
 
+/// The emote under the mouse, big, with its name and where it's from
+class EmotePreviewBar final : public BaseWidget
+{
+public:
+    explicit EmotePreviewBar(QWidget *parent)
+        : BaseWidget(parent)
+    {
+        this->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        this->scaleChangedEvent(this->scale());
+        this->connections_.managedConnect(
+            getApp()->getWindows()->gifRepaintRequested, [this] {
+                if (this->isVisible() && this->image_ != nullptr &&
+                    this->image_->animated())
+                {
+                    this->update();
+                }
+            });
+        this->connections_.managedConnect(
+            getApp()->getWindows()->layoutRequested, [this](const auto &) {
+                // A picture finished loading
+                if (this->isVisible() && this->image_ != nullptr)
+                {
+                    this->update();
+                }
+            });
+        getSettings()->solrinoEmoteMenuPreview.connect(
+            [this](bool on, auto) {
+                this->setVisible(on);
+                if (!on)
+                {
+                    this->show(nullptr);
+                }
+            },
+            this->connections_);
+    }
+
+    void show(const EmotePtr &emote)
+    {
+        this->image_ = emote == nullptr ? nullptr : emote->images.getImage(4);
+        this->name_ = emote == nullptr ? QString() : emote->name.string;
+        this->origin_.clear();
+        if (emote != nullptr)
+        {
+            // The tooltip is "name<br>where it's from<br>who made it"
+            auto lines = emote->tooltip.string.split(QStringLiteral("<br>"));
+            lines.removeFirst();
+            for (auto &line : lines)
+            {
+                line = QTextDocumentFragment::fromHtml(line).toPlainText();
+            }
+            this->origin_ = lines.join(QStringLiteral(" - "));
+        }
+        this->update();
+    }
+    using QWidget::show;
+
+protected:
+    void scaleChangedEvent(float scale) override
+    {
+        this->setFixedHeight(int(84 * scale));
+    }
+
+    void paintEvent(QPaintEvent * /*event*/) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        auto *theme = getTheme();
+        painter.fillRect(this->rect(), theme->splits.input.background);
+        painter.fillRect(QRect(0, 0, this->width(), 1),
+                         theme->splits.header.border);
+
+        const int gap = int(8 * this->scale());
+        const auto area = this->rect().adjusted(gap, gap, -gap, -gap);
+        if (this->image_ == nullptr)
+        {
+            painter.setPen(theme->messages.textColors.system);
+            painter.drawText(area, Qt::AlignCenter | Qt::TextWordWrap,
+                             "Point at an emote to preview it");
+            return;
+        }
+
+        int textLeft = area.left() + area.height() + gap;
+        if (const auto picture = this->image_->pixmapOrLoad())
+        {
+            // As big as fits, leaving at least 40% of the width for the name
+            const auto size = picture->size().scaled(
+                area.width() * 6 / 10, area.height(), Qt::KeepAspectRatio);
+            const QRect target(area.left(),
+                               area.center().y() - size.height() / 2,
+                               size.width(), size.height());
+            painter.drawPixmap(target, *picture);
+            textLeft = target.right() + gap * 3 / 2;
+        }
+
+        const QRect text(textLeft, area.top(), area.right() - textLeft,
+                         area.height());
+        auto bold = painter.font();
+        bold.setBold(true);
+        const QFontMetrics boldMetrics(bold);
+        const QFontMetrics metrics(painter.font());
+        const int middle = text.center().y();
+        const auto plain = painter.font();
+        painter.setFont(bold);
+        painter.setPen(theme->messages.textColors.regular);
+        painter.drawText(
+            QRect(text.left(), middle - boldMetrics.height(), text.width(),
+                  boldMetrics.height()),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            boldMetrics.elidedText(this->name_, Qt::ElideRight, text.width()));
+        painter.setFont(plain);
+        painter.setPen(theme->messages.textColors.system);
+        painter.drawText(
+            QRect(text.left(), middle, text.width(), metrics.height()),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            metrics.elidedText(this->origin_, Qt::ElideRight, text.width()));
+    }
+
+private:
+    ImagePtr image_;
+    QString name_;
+    QString origin_;
+    pajlada::Signals::SignalHolder connections_;
+};
+
 EmotePopup::EmotePopup(QWidget *parent)
     : BasePopup({BaseWindow::EnableCustomFrame, BaseWindow::DisableLayoutSave},
                 parent)
@@ -551,6 +678,21 @@ EmotePopup::EmotePopup(QWidget *parent)
 
         view->installEventFilter(this);
         std::ignore = view->elementClicked.connect(clicked);
+        std::ignore = view->elementHovered.connect(
+            [this](const MessageLayoutElement *hovered) {
+                // Moving off keeps the last one, so it doesn't flicker between
+                // two emotes
+                if (hovered == nullptr || this->preview_ == nullptr ||
+                    !getSettings()->solrinoEmoteMenuPreview)
+                {
+                    return;
+                }
+                if (const auto *element = dynamic_cast<const EmoteElement *>(
+                        &hovered->getCreator()))
+                {
+                    this->preview_->show(element->getEmote());
+                }
+            });
 
         if (addToNotebook)
         {
@@ -630,6 +772,8 @@ EmotePopup::EmotePopup(QWidget *parent)
     layout->addWidget(this->searchView_);
 
     layout->addWidget(this->notebook_);
+    this->preview_ = new EmotePreviewBar(this);
+    layout->addWidget(this->preview_);
     layout->setContentsMargins(0, 0, 0, 0);
 
     this->favouritesView_ = makeView("Favourite");
@@ -1163,6 +1307,10 @@ void EmotePopup::populateSubEmotes()
         {
             addEmotes(*subChannel, *map, "7TV (Personal)");
         }
+        for (const auto &[title, emotes] : this->otherPersonalEmotes())
+        {
+            addEmotes(*subChannel, *emotes, title);
+        }
     }
     if (this->kickChannel_)
     {
@@ -1483,6 +1631,41 @@ void EmotePopup::filterTwitchEmotes(std::shared_ptr<Channel> searchChannel,
                       "SevenTV (Personal)");
         }
     }
+    for (const auto &[title, emotes] : this->otherPersonalEmotes())
+    {
+        const auto matching = filterEmoteMap(searchWord, tags, *emotes);
+        if (!matching.empty())
+        {
+            addEmotes(*searchChannel, matching, title);
+        }
+    }
+}
+
+std::vector<std::pair<QString, std::shared_ptr<const EmoteMap>>>
+    EmotePopup::otherPersonalEmotes() const
+{
+    std::vector<std::pair<QString, std::shared_ptr<const EmoteMap>>> all;
+    if (this->twitchChannel_ == nullptr)
+    {
+        return all;
+    }
+    const auto me = getApp()->getAccounts()->twitch.getCurrent();
+    if (me->isAnon())
+    {
+        return all;
+    }
+    if (auto bttv = BttvPersonalEmotes::instance().getEmotes(me->getUserId()))
+    {
+        all.emplace_back("BetterTTV (Personal)", std::move(bttv));
+    }
+    const auto &channel = this->twitchChannel_->getName();
+    JilTV::instance().lookUp(channel, me->getUserName());
+    if (auto jilTV =
+            JilTV::instance().personalEmotes(channel, me->getUserName()))
+    {
+        all.emplace_back("JilTV (Personal)", std::move(jilTV));
+    }
+    return all;
 }
 
 void EmotePopup::filterEmotes(const QString &searchText)
@@ -1639,6 +1822,13 @@ std::optional<EmotePtr> EmotePopup::findEmote(const EmoteName &name)
     for (const auto &map : personal)
     {
         if (auto emote = findEmoteByName(name, *map))
+        {
+            return emote;
+        }
+    }
+    for (const auto &[title, emotes] : this->otherPersonalEmotes())
+    {
+        if (auto emote = findEmoteByName(name, *emotes))
         {
             return emote;
         }

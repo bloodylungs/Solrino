@@ -10,6 +10,7 @@
 #include "providers/bttv/BttvBadges.hpp"
 #include "providers/ffzap/FfzApBadges.hpp"
 #include "providers/chatlee/ChatleeBadges.hpp"
+#include "providers/forkbadges/ForkBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/moltorino/MoltorinoSupporterBadges.hpp"
@@ -162,6 +163,7 @@ void startSolrinoBadgeRefresh()
     }
     watch(JilTV::instance().badgesUpdated);
     watch(ChatleeBadges::instance().badgesUpdated);
+    watch(ForkBadges::instance().badgesUpdated);
     if (auto *p = app->getWydiosBadges())
     {
         watch(p->badgesUpdated);

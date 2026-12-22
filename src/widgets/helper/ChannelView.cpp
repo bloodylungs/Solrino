@@ -3664,6 +3664,13 @@ void ChannelView::setChannel(const ChannelPtr &underlyingChannel,
 
     this->messageLayoutsMaterialized_ = true;
     this->resetMessageState();
+    if (const auto limit = underlyingChannel->messageLimit();
+        this->context_ == Context::UserCard && limit > this->messagesLimit_)
+    {
+        // A usercard shows all of someone's messages the chat still has
+        this->messagesLimit_ = limit;
+        this->messages_.growLimit(limit);
+    }
     this->underlyingChannel_ = underlyingChannel;
     this->reportOnScreen(this->isVisible());
 
@@ -6772,6 +6779,7 @@ void ChannelView::mouseMoveEvent(QMouseEvent *event)
         if (this->hoveredLayoutElement_ != hoverLayoutElement)
         {
             this->updateHoveredAnimationImage(hoverLayoutElement);
+            this->elementHovered.invoke(hoverLayoutElement);
             if (auto hoveredLayout = this->hoveredMessageLayout_.lock())
             {
                 hoveredLayout->invalidateBuffer();

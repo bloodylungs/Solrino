@@ -175,9 +175,10 @@ public:
     static std::shared_ptr<Channel> getEmpty();
 
     /// Update the user's last message and insert the personal emotes if necessary.
+    /// `user` is a login, or a user ID with `byUserId`
     void upsertPersonalSeventvEmotes(
-        const QString &userLogin,
-        const std::shared_ptr<const EmoteMap> &emoteMap);
+        const QString &user, const std::shared_ptr<const EmoteMap> &emoteMap,
+        bool byUserId = false);
 
     MessagePlatform messagePlatform() const;
 

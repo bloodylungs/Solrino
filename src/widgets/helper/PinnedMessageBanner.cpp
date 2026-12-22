@@ -213,6 +213,7 @@ namespace {
         setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeBadgeHQ);
         setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeJilTV);
         setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeChatlee);
+        setPinnedBadgeFlag(flags, wordFlags, MessageElementFlag::BadgeForks);
         setPinnedBadgeFlag(flags, wordFlags,
                            MessageElementFlag::BadgeHomiesSupporter);
         setPinnedBadgeFlag(flags, wordFlags,

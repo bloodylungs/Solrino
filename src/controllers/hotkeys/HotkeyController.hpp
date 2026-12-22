@@ -62,6 +62,9 @@ public:
     [[nodiscard]] bool isDuplicate(std::shared_ptr<Hotkey> hotkey,
                                    QString ignoreNamed);
 
+    /// The name of a hotkey that uses this key, or an empty string
+    [[nodiscard]] QString nameOfHotkeyWith(const QKeySequence &key) const;
+
     pajlada::Signals::NoArgSignal onItemsUpdated;
 
     void clearRemovedDefaults();

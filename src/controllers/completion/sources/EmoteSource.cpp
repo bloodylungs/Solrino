@@ -10,6 +10,7 @@
 #include "controllers/emotes/EmoteController.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/bttv/BttvEmotes.hpp"
+#include "providers/bttv/BttvPersonalEmotes.hpp"
 #include "providers/emoji/Emojis.hpp"
 #include "providers/ffz/FfzEmotes.hpp"
 #include "providers/kick/KickAccount.hpp"
@@ -179,6 +180,17 @@ void EmoteSource::initializeFromChannel(const Channel *channel)
                      app->getAccounts()->twitch.getCurrent()->getUserId()))
             {
                 addEmotes(emotes, *map, "Personal 7TV");
+            }
+            if (const auto personal = BttvPersonalEmotes::instance().getEmotes(
+                    user->getUserId()))
+            {
+                addEmotes(emotes, *personal, "Personal BetterTTV");
+            }
+            JilTV::instance().lookUp(tc->getName(), user->getUserName());
+            if (const auto personal = JilTV::instance().personalEmotes(
+                    tc->getName(), user->getUserName()))
+            {
+                addEmotes(emotes, *personal, "Personal JilTV");
             }
 
             if (auto bttv = tc->bttvEmotes())

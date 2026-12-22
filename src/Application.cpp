@@ -30,6 +30,7 @@
 #include "providers/ffz/FfzEmotes.hpp"
 #include "providers/ffzap/FfzApBadges.hpp"
 #include "providers/chatlee/ChatleeBadges.hpp"
+#include "providers/forkbadges/ForkBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
@@ -84,6 +85,7 @@
 #include "singletons/Logging.hpp"
 #include "singletons/Paths.hpp"
 #include "singletons/Settings.hpp"
+#include "singletons/SolrinoGameKeys.hpp"
 #include "singletons/StreamerMode.hpp"
 #include "singletons/Theme.hpp"
 #include "singletons/Toasts.hpp"
@@ -352,6 +354,8 @@ void Application::initialize(Settings &settings, const Modes &modes,
     StreamNookBadges::instance().start();
     JilTV::instance().start();
     ChatleeBadges::instance().start();
+    ForkBadges::instance().start();
+    SolrinoGameKeys::instance().start();
 
     {
         auto &s = *getSettings();

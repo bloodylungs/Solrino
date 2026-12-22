@@ -620,6 +620,13 @@ void GeneralPage::initLayout(GeneralPageView &layout)
             return fuzzyToFloat(args.value, 1.f);
         });
 
+    SettingWidget::checkbox("Show messages instantly", s.solrinoInstantMessages)
+        ->addKeywords({"instant", "scroll", "smooth", "animation"})
+        ->setTooltip("New messages appear in place right away and chat never "
+                     "glides, not even when you jump to the newest message. "
+                     "This wins over both smooth scrolling settings below.")
+        ->addTo(layout);
+
     SettingWidget::checkbox("Smooth scrolling", s.enableSmoothScrolling)
         ->addTo(layout);
 
@@ -939,6 +946,13 @@ void GeneralPage::initLayout(GeneralPageView &layout)
                             s.emoteTooltipScale)
         ->addTo(layout);
 
+    SettingWidget::checkbox("Preview emotes in the emote menu",
+                            s.solrinoEmoteMenuPreview)
+        ->addKeywords({"picker", "popup", "big", "hover"})
+        ->setTooltip("Point at an emote in the emote menu to see it big at the "
+                     "bottom, with its name and where it's from.")
+        ->addTo(layout);
+
     SettingWidget::dropdown("Emoji style", s.emojiSet)->addTo(layout);
 
     SettingWidget::checkbox("Show BetterTTV global emotes",
@@ -948,6 +962,12 @@ void GeneralPage::initLayout(GeneralPageView &layout)
     SettingWidget::checkbox("Show BetterTTV channel emotes",
                             s.enableBTTVChannelEmotes)
         ->addKeywords({"bttv"})
+        ->addTo(layout);
+    SettingWidget::checkbox("Show BetterTTV personal emotes",
+                            s.enableBTTVPersonalEmotes)
+        ->addKeywords({"bttv"})
+        ->setTooltip("Emotes BetterTTV Pro users can use in every channel. "
+                     "This requires BetterTTV live emote updates to work.")
         ->addTo(layout);
     SettingWidget::checkbox(
         "Enable BetterTTV live emote updates (requires restart)",
@@ -967,6 +987,13 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->addKeywords({"jiltv", "jil"})
         ->setTooltip("Emotes channels added on jiltv.app, and JilTV's global "
                      "ones.")
+        ->addTo(layout);
+    SettingWidget::checkbox("Show JilTV personal emotes",
+                            s.enableJilTVPersonalEmotes)
+        ->addKeywords({"jiltv", "jilchat", "jil"})
+        ->setTooltip("Emotes JilTV users can use in every channel. To find "
+                     "them, JilTV is asked about the people chatting in your "
+                     "open channels.")
         ->addTo(layout);
 
     SettingWidget::checkbox("Show FrankerFaceZ global emotes",
@@ -1461,12 +1488,33 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->addKeywords({"jiltv", "jil"})
         ->setTooltip("Badges from jiltv.app. To find them, JilTV is asked what "
                      "the people chatting in your open channels wear. Nothing "
-                     "is sent while JilTV badges and paints are both off.")
+                     "is sent while JilTV badges, paints and personal emotes "
+                     "are all off.")
         ->addTo(layout);
     SettingWidget::checkbox("Chatlee", s.showBadgesChatlee)
         ->addKeywords({"chatlee"})
         ->setTooltip("Badges from Chatlee. Solrino only reads Chatlee's "
                      "public badge list; nothing is sent to it.")
+        ->addTo(layout);
+    SettingWidget::checkbox("Limerino", s.showBadgesLimerino)
+        ->addKeywords({"limerino"})
+        ->setTooltip("Badges from Limerino. Solrino only reads Limerino's "
+                     "public badge list; nothing is sent to it.")
+        ->addTo(layout);
+    SettingWidget::checkbox("Chatsen", s.showBadgesChatsen)
+        ->addKeywords({"chatsen"})
+        ->setTooltip("Badges from the Chatsen app. Solrino only reads "
+                     "Chatsen's public badge list; nothing is sent to it.")
+        ->addTo(layout);
+    SettingWidget::checkbox("DankChat", s.showBadgesDankChat)
+        ->addKeywords({"dankchat", "dank chat"})
+        ->setTooltip("Badges from the DankChat app. Solrino only reads "
+                     "DankChat's public badge list; nothing is sent to it.")
+        ->addTo(layout);
+    SettingWidget::checkbox("Chatty", s.showBadgesChatty)
+        ->addKeywords({"chatty"})
+        ->setTooltip("Badges from Chatty. Solrino only reads Chatty's public "
+                     "badge list; nothing is sent to it.")
         ->addTo(layout);
 
     SettingWidget::checkbox("BadgeHQ", s.showBadgesBadgeHQ)
@@ -1805,6 +1853,7 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->addTo(layout);
 
     SettingWidget::checkbox("Show user's pronouns in user card", s.showPronouns)
+        ->addKeywords({"alejo", "he/him", "she/her", "they/them"})
         ->setDescription(
             R"(Pronouns are retrieved from <a href="https://pr.alejo.io">pr.alejo.io</a> when a user card is opened.)")
         ->addTo(layout);
@@ -1989,6 +2038,9 @@ void GeneralPage::initLayout(GeneralPageView &layout)
                                 .max = MAX_SCROLLBACK_LIMIT,
                                 .singleStep = 100,
                             })
+        ->setTooltip("Raised by itself when the chat holds more, so a "
+                     "usercard shows everything someone said that's still in "
+                     "the chat.")
         ->addTo(layout);
 
     SettingWidget::dropdown("Show blocked term automod messages",

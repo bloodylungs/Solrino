@@ -11,6 +11,7 @@
 #include "providers/badgehq/BadgeHQBadges.hpp"
 #include "providers/bluzyrino/BluzyrinoBadges.hpp"
 #include "providers/chatlee/ChatleeBadges.hpp"
+#include "providers/forkbadges/ForkBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
@@ -2109,7 +2110,8 @@ VanityDialog::VanityDialog(std::shared_ptr<TwitchChannel> channel,
                                                  });
     }
     for (auto *updated : {&JilTV::instance().badgesUpdated,
-                          &ChatleeBadges::instance().badgesUpdated})
+                          &ChatleeBadges::instance().badgesUpdated,
+                          &ForkBadges::instance().badgesUpdated})
     {
         this->managedConnections_.managedConnect(*updated, [this] {
             this->refreshPreview();
@@ -5644,6 +5646,12 @@ void VanityDialog::refreshPreview()
         addBadge(QStringLiteral("cl"), QStringLiteral("Chatlee"),
                  ChatleeBadges::instance().getBadge(this->accountUserId_));
     }
+    for (const auto &badge : ForkBadges::instance().getBadges(
+             this->accountUserId_,
+             getApp()->getAccounts()->twitch.getCurrent()->getUserName()))
+    {
+        addBadge(badge.key, ForkBadges::nameOfKey(badge.key), badge.emote);
+    }
     if (getSettings()->showBadgesMoltorino)
     {
         addBadge(QStringLiteral("mo"), QStringLiteral("Moltorino"),
@@ -6660,6 +6668,10 @@ QString VanityDialog::layoutDisplayName(const QString &key) const
     if (key == QStringLiteral("cl"))
     {
         return QStringLiteral("Chatlee");
+    }
+    if (const auto name = ForkBadges::nameOfKey(key); !name.isEmpty())
+    {
+        return name;
     }
     if (key == QStringLiteral("7"))
     {

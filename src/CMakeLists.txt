@@ -449,6 +449,8 @@ set(SOURCE_FILES
         providers/bttv/BttvEmotes.hpp
         providers/bttv/BttvLiveUpdates.cpp
         providers/bttv/BttvLiveUpdates.hpp
+        providers/bttv/BttvPersonalEmotes.cpp
+        providers/bttv/BttvPersonalEmotes.hpp
 
         providers/bttv/liveupdates/BttvLiveUpdateClient.cpp
         providers/bttv/liveupdates/BttvLiveUpdateClient.hpp
@@ -487,6 +489,9 @@ set(SOURCE_FILES
 
         providers/chatlee/ChatleeBadges.cpp
         providers/chatlee/ChatleeBadges.hpp
+
+        providers/forkbadges/ForkBadges.cpp
+        providers/forkbadges/ForkBadges.hpp
 
         providers/wydios/WydiosBadges.cpp
         providers/wydios/WydiosBadges.hpp
@@ -1102,6 +1107,8 @@ set(SOURCE_FILES
         widgets/helper/AutoModReviewBar.hpp
         widgets/splits/SolrinoQuickGames.cpp
         widgets/splits/SolrinoQuickGames.hpp
+        singletons/SolrinoGameKeys.cpp
+        singletons/SolrinoGameKeys.hpp
         singletons/SolrinoBadgeRefresh.cpp
         widgets/settingspages/SolrinoProfileSettings.cpp
         widgets/settingspages/SolrinoProfileSettings.hpp
@@ -1231,6 +1238,8 @@ set(SOURCE_FILES
         widgets/settingspages/ExternalToolsPage.hpp
         widgets/settingspages/FiltersPage.cpp
         widgets/settingspages/FiltersPage.hpp
+        widgets/settingspages/GameKeysPage.cpp
+        widgets/settingspages/GameKeysPage.hpp
         widgets/settingspages/GeneralPage.cpp
         widgets/settingspages/GeneralPage.hpp
         widgets/settingspages/GeneralPageView.cpp

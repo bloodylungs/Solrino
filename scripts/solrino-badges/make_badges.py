@@ -337,7 +337,7 @@ def supporter_plus_plus_alt():
     return run
 
 
-def founder():
+def founder(metal=("#d4143c", "#3a0010", "#ffb0c0")):
     """The first star: crimson chrome edged in gold, with a white-hot S,
     a soft glow behind it and glints taking turns at its points."""
     p = star_parts(FREE_SCALE * 0.94)
@@ -347,7 +347,7 @@ def founder():
     scale = FREE_SCALE * 0.94
     letter_d = sd_letter(scale, down * scale, thickness * scale, size)
     rim = np.exp(-((outer + 0.03) / 0.03) ** 2) * cover
-    crimson, deep, rose = rgb("#d4143c"), rgb("#3a0010"), rgb("#ffb0c0")
+    crimson, deep, rose = map(rgb, metal)
     gold_dark, gold_light = rgb("#c27a00"), rgb("#fff1b0")
     white = rgb("#ffffff")
     tips = [(0.94 * scale * math.cos(-math.pi / 2 + TAU * i / 5),

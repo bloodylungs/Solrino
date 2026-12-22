@@ -1,5 +1,6 @@
 # Packs build\bin into Solrino-Setup.exe, a single self-contained installer.
-# Uses only the C# compiler that ships with Windows, so it needs no extra tools.
+# The setup uses the C# compiler that ships with Windows, the uninstaller the
+# Visual Studio compiler the app itself is built with.
 param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$Notes = '',
@@ -51,16 +52,55 @@ using System.Reflection;
 "@
 }
 $setupDetails = Join-Path $work 'SetupDetails.cs'
-$uninstallDetails = Join-Path $work 'UninstallDetails.cs'
 Write-FileDetails $setupDetails 'Solrino Setup'
-Write-FileDetails $uninstallDetails 'Solrino Uninstall'
 
 # The uninstaller the setup puts next to the app
 $uninstaller = Join-Path $work 'uninstall.exe'
-$result = & $csc '/nologo' '/optimize+' '/target:winexe' '/platform:anycpu' "/out:$uninstaller" `
-    "/win32icon:$(Join-Path $ProjectRoot 'resources\icon.ico')" `
-    "/win32manifest:$(Join-Path $PSScriptRoot 'uninstall.manifest')" `
-    '/r:System.dll' '/r:System.Windows.Forms.dll' $uninstallDetails (Join-Path $PSScriptRoot 'SolrinoUninstall.cs') 2>&1
+$numbers = ($version -replace '\.', ',') + ',0'
+$icon = (Join-Path $ProjectRoot 'resources\icon.ico') -replace '\\', '/'
+Set-Content (Join-Path $work 'uninstall.rc') -Encoding ASCII -Value @"
+#include <winver.h>
+1 ICON "$icon"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION $numbers
+PRODUCTVERSION $numbers
+FILEOS VOS__WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Solrino"
+      VALUE "FileDescription", "Solrino Uninstall"
+      VALUE "FileVersion", "$version"
+      VALUE "InternalName", "Uninstall Solrino"
+      VALUE "LegalCopyright", "Solrino contributors $((Get-Date).Year)"
+      VALUE "OriginalFilename", "Uninstall Solrino.exe"
+      VALUE "ProductName", "Solrino"
+      VALUE "ProductVersion", "$version"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+"@
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$studio = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath } else { $null }
+if (-not $studio) { $studio = Join-Path $env:ProgramFiles 'Microsoft Visual Studio\18\Community' }
+$vcvars = Join-Path $studio 'VC\Auxiliary\Build\vcvars64.bat'
+if (-not (Test-Path $vcvars)) { throw "Visual Studio's compiler wasn't found at $vcvars" }
+$steps = Join-Path $work 'uninstall.cmd'
+Set-Content $steps -Encoding ASCII -Value @"
+@echo off
+call "$vcvars" >nul 2>nul
+cd /d "$work"
+rc /nologo /fo uninstall.res uninstall.rc || exit /b 1
+cl /nologo /std:c++20 /O2 /MT /EHsc /W4 /DUNICODE /D_UNICODE /Founinstall.obj "$(Join-Path $PSScriptRoot 'SolrinoUninstall.cpp')" uninstall.res /Fe:"$uninstaller" /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:NO /MANIFESTINPUT:"$(Join-Path $PSScriptRoot 'uninstall.manifest')" user32.lib shell32.lib ole32.lib advapi32.lib || exit /b 1
+"@
+$result = & cmd /c $steps
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $uninstaller)) {
     $result | ForEach-Object { "$_" } | Select-Object -First 30
     throw 'Compiling the uninstaller failed.'

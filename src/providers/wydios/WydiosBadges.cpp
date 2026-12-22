@@ -5,6 +5,7 @@
 #include "common/QLogging.hpp"
 #include "messages/Emote.hpp"
 #include "messages/Image.hpp"
+#include "messages/ImageSet.hpp"
 
 #include <QUrlQuery>
 #include <QDateTime>
@@ -78,11 +79,9 @@ std::shared_ptr<const Emote> makeBadge(const QJsonObject &object)
 
     return std::make_shared<const Emote>(Emote{
         .name = EmoteName{QStringLiteral("wydios:") + slug},
-        .images = ImageSet{
-            Image::fromUrl(Url{imageUrl18}, 1.0, QSize(18, 18)),
-            Image::fromUrl(Url{imageUrl36}, 0.5, QSize(36, 36)),
-            Image::fromUrl(Url{imageUrl72}, 0.25, QSize(72, 72)),
-        },
+        // Sized by the picture that arrives: the ones Wydios serves aren't
+        // always as big as their names say, and then the badge was too large
+        .images = ImageSet{Image::fromAutoscaledUrl(Url{imageUrl72}, 18)},
         .tooltip = Tooltip{description.toHtmlEscaped()},
         .homePage = Url{},
         .id = EmoteId{id},

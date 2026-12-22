@@ -597,7 +597,8 @@ void Channel::messageRemovedFromStart(const MessagePtr &msg)
 }
 
 void Channel::upsertPersonalSeventvEmotes(
-    const QString &userLogin, const std::shared_ptr<const EmoteMap> &emoteMap)
+    const QString &user, const std::shared_ptr<const EmoteMap> &emoteMap,
+    bool byUserId)
 {
     // This is attempting a (kind-of) surgical replacement of the users' last
     // sent message. The the last message is essentially re-parsed and newly
@@ -620,7 +621,7 @@ void Channel::upsertPersonalSeventvEmotes(
         for (qsizetype i = size - 1; i >= end; i--)
         {
             const auto &message = snapshot[i];
-            if (message->loginName == userLogin)
+            if ((byUserId ? message->userID : message->loginName) == user)
             {
                 return message;
             }
@@ -634,6 +635,8 @@ void Channel::upsertPersonalSeventvEmotes(
     {
         return;
     }
+
+    bool foundAny = false;
 
     using MessageElementVec = std::vector<std::unique_ptr<MessageElement>>;
 
@@ -714,6 +717,7 @@ void Channel::upsertPersonalSeventvEmotes(
                 continue;
             }
             anyChange = true;
+            foundAny = true;
 
             if (emoteIt->second->zeroWidth)
             {
@@ -766,6 +770,10 @@ void Channel::upsertPersonalSeventvEmotes(
             }
         });
 
+    if (!foundAny)
+    {
+        return;
+    }
     cloned->elements = std::move(elements);
 
     this->replaceMessage(message.value(), cloned);

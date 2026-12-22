@@ -33,6 +33,8 @@ EmoteMap parseGlobalEmotes(const QJsonArray &jsonEmotes,
                            const EmoteMap &currentEmotes);
 EmoteMap parseChannelEmotes(const QJsonObject &jsonRoot,
                             const QString &channelDisplayName);
+/// The emotes in a BetterTTV Pro user's `lookup_user` event
+EmoteMap parsePersonalEmotes(const QJsonArray &jsonEmotes);
 
 }
 

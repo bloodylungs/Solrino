@@ -52,6 +52,11 @@ public:
     /// Looks up what someone wears, unless that's known already
     void lookUp(const QString &channelLogin, const QString &login);
 
+    /// The emotes this person can use everywhere, or nullptr. Known once
+    /// they've been looked up, see `lookUp`.
+    std::shared_ptr<const EmoteMap> personalEmotes(
+        const QString &channelLogin, const QString &login) const;
+
     /// Emotes every channel has
     std::shared_ptr<const EmoteMap> globalEmotes() const;
     std::optional<EmotePtr> globalEmote(const EmoteName &name) const;
@@ -75,6 +80,10 @@ private:
     void requestGlobalEmotes();
     bool applyCatalog(const QByteArray &payload);
     void sendLookups();
+    void requestLooks(const QString &channel, const QStringList &logins);
+    void requestPersonalEmotes(const QString &channel,
+                               const QStringList &logins);
+    void lookupFailed(const QString &channel, const QStringList &logins);
     void storeLooks(const QString &channel, const QStringList &logins,
                     const QJsonObject &users);
 
@@ -89,6 +98,8 @@ private:
     QHash<QString, std::shared_ptr<Paint>> paints_;
     /// "channel/login" to what they wear there
     QHash<QString, Look> looks_;
+    /// "channel/login" to their personal emotes, for those who have any
+    QHash<QString, std::shared_ptr<const EmoteMap>> personal_;
     /// Login to the paint they wore when last looked up
     QHash<QString, QString> paintByLogin_;
     /// Who to look up next, per channel, and the order of the channels

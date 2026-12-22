@@ -339,6 +339,8 @@ public:
     BoolSetting hidePreferencesButton = {"/appearance/hidePreferencesButton",
                                          false};
     BoolSetting hideUserButton = {"/appearance/hideUserButton", false};
+    /// Chat never glides, whatever the two smooth scrolling settings say
+    BoolSetting solrinoInstantMessages = {"/solrino/instantMessages", false};
     BoolSetting enableSmoothScrolling = {"/appearance/smoothScrolling", true};
     BoolSetting enableSmoothScrollingNewMessages = {
         "/appearance/smoothScrollingNewMessages", false};
@@ -410,6 +412,10 @@ public:
     BoolSetting showBadgesStreamNook = {"/appearance/badges/streamnook", true};
     BoolSetting showBadgesJilTV = {"/appearance/badges/jiltv", true};
     BoolSetting showBadgesChatlee = {"/appearance/badges/chatlee", true};
+    BoolSetting showBadgesLimerino = {"/appearance/badges/limerino", true};
+    BoolSetting showBadgesChatsen = {"/appearance/badges/chatsen", true};
+    BoolSetting showBadgesDankChat = {"/appearance/badges/dankchat", true};
+    BoolSetting showBadgesChatty = {"/appearance/badges/chatty", true};
     /// JilTV paints, for people without a Solrino or 7TV paint
     BoolSetting showJilTVPaints = {"/appearance/jilTVPaints", true};
     BoolSetting useCustomFfzModeratorBadges = {
@@ -611,8 +617,13 @@ public:
 
     BoolSetting enableBTTVGlobalEmotes = {"/emotes/bttv/global", true};
     BoolSetting enableBTTVChannelEmotes = {"/emotes/bttv/channel", true};
+    /// Emotes BetterTTV Pro users can use everywhere
+    BoolSetting enableBTTVPersonalEmotes = {"/emotes/bttv/personal", true};
     /// JilTV's channel and global emotes
     BoolSetting enableJilTVEmotes = {"/emotes/jiltv", true};
+    BoolSetting enableJilTVPersonalEmotes = {"/emotes/jiltvPersonal", true};
+    /// A big picture of the emote under the mouse, in the emote menu
+    BoolSetting solrinoEmoteMenuPreview = {"/solrino/emoteMenuPreview", true};
     BoolSetting enableBTTVLiveUpdates = {"/emotes/bttv/liveupdates", true};
     BoolSetting sendBTTVActivity = {"/emotes/bttv/sendActivity", true};
     BoolSetting enableFFZGlobalEmotes = {"/emotes/ffz/global", true};
@@ -979,7 +990,7 @@ public:
     BoolSetting informOnTabVisibilityToggle = {"/misc/askOnTabVisibilityToggle",
                                                true};
     BoolSetting lockNotebookLayout = {"/misc/lockNotebookLayout", false};
-    BoolSetting showPronouns = {"/misc/showPronouns", false};
+    BoolSetting showPronouns = {"/misc/showPronouns", true};
     BoolSetting showPronounsInChat = {"/misc/showPronounsInChat", false};
     BoolSetting showUsercardBadges = {"/usercard/showBadges", true};
     BoolSetting showUsercardSevenTVPaint = {"/usercard/showSevenTVPaint", true};
@@ -1302,6 +1313,12 @@ public:
     BoolSetting solrinoSendLikeWebsite{"/solrino/sendLikeWebsite", false};
     /// The now playing overlay on your screen
     BoolSetting solrinoNowPlaying{"/solrino/nowPlaying/enabled", false};
+    /// Keys that switch your stream's game, as JSON. See SolrinoGameKeys.
+    QStringSetting solrinoGameKeys{"/solrino/gameKeys/games", ""};
+    BoolSetting solrinoGameKeysOn{"/solrino/gameKeys/on", true};
+    BoolSetting solrinoGameKeysEverywhere{"/solrino/gameKeys/everywhere",
+                                          false};
+    BoolSetting solrinoGameKeysNote{"/solrino/gameKeys/note", true};
     /// "art" for the album art only, "song" for art, song and artist
     QStringSetting solrinoNowPlayingLayout{"/solrino/nowPlaying/layout", "song"};
     /// "glass", "solid" or "transparent"

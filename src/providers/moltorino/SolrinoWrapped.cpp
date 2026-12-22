@@ -173,6 +173,7 @@ void WrappedStats::announceIfDue()
     SolrinoWrappedBanner::announce();
 }
 
+
 QString WrappedStats::emoteUrl(const QString &name) const
 {
     return this->emoteUrls_.value(name);

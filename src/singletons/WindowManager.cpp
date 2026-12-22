@@ -407,6 +407,8 @@ void WindowManager::updateWordTypeMask()
     flags.set(settings->showBadgesStreamNook ? MEF::BadgeStreamNook : MEF::None);
     flags.set(settings->showBadgesJilTV ? MEF::BadgeJilTV : MEF::None);
     flags.set(settings->showBadgesChatlee ? MEF::BadgeChatlee : MEF::None);
+    // Each app has its own setting, checked when the badge is added
+    flags.set(MEF::BadgeForks);
     flags.set(settings->showBadgesBttv ? MEF::BadgeBttv : MEF::None);
     flags.set(settings->showBadgesSevenTV ? MEF::BadgeSevenTV : MEF::None);
     flags.set(settings->showBadgesHomiesSupporter.getValue()

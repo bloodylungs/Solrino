@@ -58,6 +58,7 @@ BttvLiveUpdateUserUpdateMessage::BttvLiveUpdateUserUpdateMessage(
     const QJsonObject &json)
     : userID(json["providerId"_L1].toString())
     , badgeObject(json["badge"_L1].toObject())
+    , emotes(json["emotes"_L1].toArray())
 {
 }
 

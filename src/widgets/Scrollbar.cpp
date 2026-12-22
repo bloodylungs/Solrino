@@ -233,7 +233,12 @@ void Scrollbar::setDesiredValue(qreal value, bool animated)
 
     this->atBottom_ = areClose(this->getBottom(), value);
 
-    if (animated && getSettings()->enableSmoothScrolling)
+    const bool instant = getSettings()->solrinoInstantMessages;
+    if (instant)
+    {
+        this->currentValueAnimation_.stop();
+    }
+    if (animated && !instant && getSettings()->enableSmoothScrolling)
     {
 
         this->currentValueAnimation_.stop();

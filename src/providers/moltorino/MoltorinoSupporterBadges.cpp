@@ -81,7 +81,8 @@ bool isValidVanitySlotKey(const QString &value)
         QStringLiteral("7"),  QStringLiteral("hs"), QStringLiteral("hc"),
         QStringLiteral("bl"), QStringLiteral("jc"), QStringLiteral("wy"),
         QStringLiteral("bh"), QStringLiteral("mo"), QStringLiteral("sn"),
-        QStringLiteral("jt"), QStringLiteral("cl"),
+        QStringLiteral("jt"), QStringLiteral("cl"), QStringLiteral("li"),
+        QStringLiteral("cs"), QStringLiteral("dc"), QStringLiteral("ct"),
     };
     return slots.contains(value);
 }
@@ -213,6 +214,8 @@ bool hasSolrinoArtwork(const QString &id)
         u"lava_lamp"_s,
         u"oil_slick"_s,
         u"nebula"_s,
+        u"founder_square"_s,
+        u"number_one_donor_square"_s,
     };
     return badges.contains(id);
 }
@@ -707,10 +710,14 @@ MoltorinoVanityLayout normalizeLayout(MoltorinoVanityLayout layout)
         order.insert(badgeHQ == order.end() ? badgeHQ : std::next(badgeHQ),
                      QStringLiteral("sn"));
     }
-    // JilTV and Chatlee, newer still, go after StreamNook
+    // JilTV, Chatlee and the other apps, newer still, go after StreamNook
     for (const auto &[key, before] :
          {std::pair{QStringLiteral("jt"), QStringLiteral("sn")},
-          std::pair{QStringLiteral("cl"), QStringLiteral("jt")}})
+          std::pair{QStringLiteral("cl"), QStringLiteral("jt")},
+          std::pair{QStringLiteral("li"), QStringLiteral("cl")},
+          std::pair{QStringLiteral("cs"), QStringLiteral("li")},
+          std::pair{QStringLiteral("dc"), QStringLiteral("cs")},
+          std::pair{QStringLiteral("ct"), QStringLiteral("dc")}})
     {
         if (present.insert(key).second)
         {

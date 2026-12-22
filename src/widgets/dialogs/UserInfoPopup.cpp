@@ -33,6 +33,7 @@
 #include "providers/homies/HomiesBadges.hpp"
 #include "providers/IvrApi.hpp"
 #include "providers/chatlee/ChatleeBadges.hpp"
+#include "providers/forkbadges/ForkBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
@@ -1401,8 +1402,9 @@ ChannelPtr filterMessages(const QString &userName, const QString &userID,
             std::make_shared<Channel>(channel->getName(), Channel::Type::None);
     }
 
+    channelPtr->growMessageLimit(channel->messageLimit());
+
     std::vector<MessagePtr> matching;
-    matching.reserve(snapshot.size());
     for (const auto &message : snapshot)
     {
         if (checkUsercardMessage(userName, userID, platform, message))
@@ -2877,7 +2879,8 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             [this] { this->refreshIdentityBadges(); });
     }
     for (auto *updated : {&JilTV::instance().badgesUpdated,
-                          &ChatleeBadges::instance().badgesUpdated})
+                          &ChatleeBadges::instance().badgesUpdated,
+                          &ForkBadges::instance().badgesUpdated})
     {
         this->signalHolder_.managedConnect(
             *updated, [this] { this->refreshIdentityBadges(); });
@@ -4523,6 +4526,59 @@ void UserInfoPopup::updateLatestMessages()
                     this->updateUsercardMessagesVisibility();
                 }
             }));
+
+    this->usercardHistoryConnection_ =
+        std::make_unique<pajlada::Signals::ScopedConnection>(
+            this->underlyingChannel_->messagesAddedAtStart.connect(
+                [this](const std::vector<MessagePtr> &messages) {
+                    this->addUsercardHistory(messages);
+                }));
+    this->usercardFilledInConnection_ =
+        std::make_unique<pajlada::Signals::ScopedConnection>(
+            this->underlyingChannel_->filledInMessages.connect(
+                [this](const std::vector<MessagePtr> &messages) {
+                    this->addUsercardHistory(messages);
+                }));
+
+    // A tab that hasn't been looked at for a while only has its newest messages
+    if (auto *twitch =
+            dynamic_cast<TwitchChannel *>(this->underlyingChannel_.get()))
+    {
+        twitch->loadFullHistory();
+    }
+}
+
+void UserInfoPopup::addUsercardHistory(const std::vector<MessagePtr> &messages)
+{
+    std::vector<MessagePtr> theirs;
+    for (const auto &message : messages)
+    {
+        if (checkUsercardMessage(this->userName_, this->userId_,
+                                 this->targetMessagePlatform(), message))
+        {
+            theirs.push_back(message);
+        }
+    }
+    if (theirs.empty())
+    {
+        return;
+    }
+    const auto generation = this->usercardMessagesRequestGeneration_;
+    QTimer::singleShot(0, this, [this, generation, theirs] {
+        if (generation != this->usercardMessagesRequestGeneration_)
+        {
+            return;
+        }
+        if (this->usercardMessagesChannel_ &&
+            !this->usercardMessagesCursor_.isEmpty())
+        {
+            // Keep what was loaded from the mod logs
+            this->usercardMessagesChannel_->fillInMissingMessages(theirs);
+            this->updateUsercardMessagesVisibility();
+            return;
+        }
+        this->updateLatestMessages();
+    });
 }
 
 void UserInfoPopup::updateUsercardMessagesVisibility()
@@ -4595,6 +4651,8 @@ void UserInfoPopup::resetUsercardMessageLoader()
     this->refreshConnection_.reset();
     this->usercardMessageReplacementConnection_.reset();
     this->usercardMessagesClearedConnection_.reset();
+    this->usercardHistoryConnection_.reset();
+    this->usercardFilledInConnection_.reset();
     this->ui_.latestMessages->setChannel(Channel::getEmpty());
     this->updateUsercardMessagesVisibility();
     this->updateLoadMoreMessagesButton();
@@ -7066,6 +7124,12 @@ void UserInfoPopup::refreshIdentityBadges()
                             ChatleeBadges::instance().getBadge(userID))
                     {
                         appendBadge(badge, MessageElementFlag::BadgeChatlee);
+                    }
+                    for (const auto &badge : ForkBadges::instance().getBadges(
+                             userID, this->userName_))
+                    {
+                        appendBadge(badge.emote,
+                                    MessageElementFlag::BadgeForks);
                     }
                     if (auto *provider =
                             getApp()->getMoltorinoSupporterBadges())

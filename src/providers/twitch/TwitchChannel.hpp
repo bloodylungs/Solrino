@@ -663,6 +663,9 @@ public:
     /// when one is shown. Chats off screen for a while drop old messages,
     /// which come back the same way.
     void viewShown();
+    /// Loads the rest of the history if only the newest messages are here.
+    /// `messagesAddedAtStart` tells when it has arrived.
+    void loadFullHistory();
     void viewHidden();
     /// Drops old messages if no split has shown this chat for a while
     void trimIfLongHidden();

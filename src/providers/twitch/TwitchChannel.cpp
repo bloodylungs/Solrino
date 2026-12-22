@@ -4172,6 +4172,14 @@ void TwitchChannel::viewShown()
     }
 }
 
+void TwitchChannel::loadFullHistory()
+{
+    if (this->historyIsShort_ && !this->loadingRecentMessages_.test())
+    {
+        this->loadRestOfHistory();
+    }
+}
+
 void TwitchChannel::viewHidden()
 {
     if (this->viewsOnScreen_ > 0)

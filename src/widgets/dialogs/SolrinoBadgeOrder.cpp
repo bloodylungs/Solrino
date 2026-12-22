@@ -79,8 +79,10 @@ int mainBadgeRank(const QString &badge)
     static const QStringList order{
         QStringLiteral("developer"),
         QStringLiteral("founder"),
+        QStringLiteral("founder_square"),
         QStringLiteral("contributor"),
         QStringLiteral("number_one_donor"),
+        QStringLiteral("number_one_donor_square"),
         QStringLiteral("donor_of_the_year"),
         QStringLiteral("donor_of_the_month"),
         QStringLiteral("first_donor"),

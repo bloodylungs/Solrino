@@ -23,6 +23,7 @@
 #include "widgets/settingspages/NowPlayingPage.hpp"
 #include "widgets/settingspages/ExternalToolsPage.hpp"
 #include "widgets/settingspages/FiltersPage.hpp"
+#include "widgets/settingspages/GameKeysPage.hpp"
 #include "widgets/settingspages/GeneralPage.hpp"
 #include "widgets/settingspages/HighlightingPage.hpp"
 #include "widgets/settingspages/IgnoresPage.hpp"
@@ -260,6 +261,7 @@ void SettingsDialog::addTabs()
     this->addTab([]{return new FiltersPage;},          "Filters",        ":/settings/filters.svg", {}, 1.04F);
     this->ui_.tabContainer->addSpacing(16);
     this->addTab([]{return new KeyboardSettingsPage;}, "Hotkeys",        ":/settings/hotkeys.svg", {}, 1.05F);
+    this->addTab([]{return new GameKeysPage;},         "Game Keys",      ":/settings/hotkeys.svg", {}, 1.05F);
     this->addTab([]{return new ModerationPage;},       "Moderation",     ":/settings/moderation.svg", SettingsTabId::Moderation, 1.00F);
     this->addTab([]{return new NotificationPage;},     "Live Notifications",  ":/settings/live-notifications.svg", {}, 1.15F);
     this->addTab([]{return new ExternalToolsPage;},    "External tools", ":/settings/external-tools.svg", {}, 1.05F);

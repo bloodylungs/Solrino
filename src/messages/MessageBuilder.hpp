@@ -304,6 +304,7 @@ private:
     void appendStreamNookBadges(const QString &userID);
     void appendJilTVBadge(const QString &channelName, const QString &login);
     void appendChatleeBadge(const QString &userID);
+    void appendForkBadges(const QString &userID, const QString &login);
     void appendBttvBadges(const QString &userID);
     void appendSeventvBadges(const QString &userID);
     void appendHomiesBadges(const QString &userID, bool senderIsCurrentUser);

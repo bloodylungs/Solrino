@@ -13,14 +13,17 @@
 #include <QLineEdit>
 #include <QTimer>
 
+#include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace chatterino {
 
 struct Link;
 class ChannelView;
+class EmotePreviewBar;
 class Channel;
 using ChannelPtr = std::shared_ptr<Channel>;
 class Notebook;
@@ -62,6 +65,7 @@ private:
     pajlada::Signals::ScopedConnection youtubeEmotesConnection_;
 
     QLineEdit *search_;
+    EmotePreviewBar *preview_{};
     QTimer searchDebounce_;
     Notebook *notebook_;
 
@@ -79,6 +83,9 @@ private:
     void populateEmojis();
     void populateFavourites();
     void releaseLoadedEmotes();
+    /// Your own BetterTTV and JilTV personal emotes, with a title for each
+    std::vector<std::pair<QString, std::shared_ptr<const EmoteMap>>>
+        otherPersonalEmotes() const;
     std::optional<EmotePtr> findEmote(const EmoteName &name);
     void addFavouriteEmoji(const QString &shortCode);
     void addFavouriteEmote(const EmoteName &name);

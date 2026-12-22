@@ -64,6 +64,7 @@ public:
 
     Summary summarize(QDate from, QDate to) const;
 
+
     /// A link to the picture of an emote you used, or empty if unknown
     QString emoteUrl(const QString &name) const;
 

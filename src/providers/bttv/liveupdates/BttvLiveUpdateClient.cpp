@@ -7,6 +7,7 @@
 #include "Application.hpp"
 #include "providers/bttv/BttvBadges.hpp"
 #include "providers/bttv/BttvLiveUpdates.hpp"
+#include "providers/bttv/BttvPersonalEmotes.hpp"
 #include "providers/bttv/liveupdates/BttvLiveUpdateMessages.hpp"
 
 #include <QJsonDocument>
@@ -80,6 +81,9 @@ void BttvLiveUpdateClient::onMessage(const QByteArray &msg)
             qCDebug(chatterinoBttv) << "Invalid user update message" << json;
             return;
         }
+
+        BttvPersonalEmotes::instance().setEmotes(message.userID,
+                                                 message.emotes);
 
         if (!message.hasBadge())
         {

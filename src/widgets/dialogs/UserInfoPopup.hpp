@@ -314,6 +314,12 @@ private:
         usercardMessageReplacementConnection_;
     std::unique_ptr<pajlada::Signals::ScopedConnection>
         usercardMessagesClearedConnection_;
+    /// Chat history that arrives after the card was opened
+    std::unique_ptr<pajlada::Signals::ScopedConnection>
+        usercardHistoryConnection_;
+    std::unique_ptr<pajlada::Signals::ScopedConnection>
+        usercardFilledInConnection_;
+    void addUsercardHistory(const std::vector<MessagePtr> &messages);
     pajlada::Signals::ScopedConnection currentUserChangedConnection_;
     pajlada::Signals::ScopedConnection kickCurrentUserChangedConnection_;
     pajlada::Signals::ScopedConnection youtubeCurrentUserChangedConnection_;

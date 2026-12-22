@@ -299,6 +299,25 @@ EmoteMap bttv::detail::parseChannelEmotes(const QJsonObject &jsonRoot,
     return emotes;
 }
 
+EmoteMap bttv::detail::parsePersonalEmotes(const QJsonArray &jsonEmotes)
+{
+    EmoteMap emotes;
+    for (const auto &value : jsonEmotes)
+    {
+        auto created = createChannelEmote({}, value.toObject());
+        if (created.id.string.isEmpty() || created.name.string.isEmpty())
+        {
+            continue;
+        }
+        created.emote.tooltip = Tooltip{created.name.string.toHtmlEscaped() +
+                                        "<br>Personal BetterTTV Emote"};
+        // Not from the cache: a channel's copy has another tooltip
+        emotes[created.name] =
+            std::make_shared<const Emote>(std::move(created.emote));
+    }
+    return emotes;
+}
+
 BttvEmotes::BttvEmotes()
     : global_(std::make_shared<EmoteMap>())
 {

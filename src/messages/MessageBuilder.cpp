@@ -29,6 +29,7 @@
 #include "providers/moltorino/StreamNookBadges.hpp"
 #include "providers/bttv/BttvBadges.hpp"
 #include "providers/bttv/BttvEmotes.hpp"
+#include "providers/bttv/BttvPersonalEmotes.hpp"
 #include "providers/chatterino/ChatterinoBadges.hpp"
 #include "providers/colors/ColorProvider.hpp"
 #include "providers/emoji/Emojis.hpp"
@@ -36,6 +37,7 @@
 #include "providers/ffz/FfzEmotes.hpp"
 #include "providers/ffzap/FfzApBadges.hpp"
 #include "providers/chatlee/ChatleeBadges.hpp"
+#include "providers/forkbadges/ForkBadges.hpp"
 #include "providers/jilchat/JilChatBadges.hpp"
 #include "providers/jiltv/JilTV.hpp"
 #include "providers/wydios/WydiosBadges.hpp"
@@ -688,7 +690,7 @@ EmotePtr makeSharedChatBadge(const QString &sourceName,
 }
 
 EmotePtr parseEmote(TwitchChannel *twitchChannel, const QString &userID,
-                    const EmoteName &name)
+                    const QString &login, const EmoteName &name)
 {
     // Emote order:
     //  - 7TV Personal Emotes
@@ -696,6 +698,8 @@ EmotePtr parseEmote(TwitchChannel *twitchChannel, const QString &userID,
     //  - BetterTTV Channel
     //  - 7TV Channel
     //  - JilTV Channel
+    //  - BetterTTV Personal Emotes
+    //  - JilTV Personal Emotes
     //  - FrankerFaceZ Global
     //  - BetterTTV Global
     //  - 7TV Global
@@ -739,6 +743,21 @@ EmotePtr parseEmote(TwitchChannel *twitchChannel, const QString &userID,
         if (emote)
         {
             return *emote;
+        }
+
+        for (const auto &personal :
+             {BttvPersonalEmotes::instance().getEmotes(userID),
+              JilTV::instance().personalEmotes(twitchChannel->getName(),
+                                               login)})
+        {
+            if (personal == nullptr)
+            {
+                continue;
+            }
+            if (const auto it = personal->find(name); it != personal->end())
+            {
+                return it->second;
+            }
         }
     }
 
@@ -2099,6 +2118,7 @@ std::pair<MessagePtrMut, HighlightAlert> MessageBuilder::makeIrcMessage(
         builder.appendStreamNookBadges(userID);
         builder.appendJilTVBadge(builder->channelName, builder->loginName);
         builder.appendChatleeBadge(userID);
+        builder.appendForkBadges(userID, builder->loginName);
         builder.appendMoltorinoBadges(userID);
         builder.appendSeventvBadges(userID);
         builder.appendHomiesBadges(userID, senderIsCurrentUser);
@@ -2267,6 +2287,7 @@ void MessageBuilder::addTextOrEmote(TextState &state, QString string)
         {
             const auto modifier =
                 parseEmote(state.twitchChannel, state.userID,
+                           this->message().loginName,
                            EmoteName{remainder.first(2).toString()});
             if (modifier == nullptr ||
                 modifier->modifierPlacement != EmoteModifierPlacement::Prefix)
@@ -2280,6 +2301,7 @@ void MessageBuilder::addTextOrEmote(TextState &state, QString string)
         if (!directModifiers.empty())
         {
             const auto base = parseEmote(state.twitchChannel, state.userID,
+                                         this->message().loginName,
                                          EmoteName{remainder.toString()});
             if (base != nullptr &&
                 base->modifierPlacement == EmoteModifierPlacement::None)
@@ -3175,7 +3197,8 @@ Outcome MessageBuilder::tryAppendEmote(TwitchChannel *twitchChannel,
                                        const QString &userID,
                                        const EmoteName &name)
 {
-    auto emote = parseEmote(twitchChannel, userID, name);
+    auto emote =
+        parseEmote(twitchChannel, userID, this->message().loginName, name);
 
     if (!emote)
     {
@@ -3803,6 +3826,13 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
         {
             return QStringLiteral("cl");
         }
+        if (flags.has(MessageElementFlag::BadgeForks))
+        {
+            const auto *badge = dynamic_cast<const BadgeElement *>(&element);
+            return badge == nullptr || badge->getEmote() == nullptr
+                       ? QString()
+                       : ForkBadges::keyOf(*badge->getEmote());
+        }
         if (flags.has(MessageElementFlag::BadgeBadgeHQ))
         {
             return QStringLiteral("bh");
@@ -3856,10 +3886,10 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
     }
     const auto customRankCount = requestedRanks.size();
     const auto defaultRank = [](const QString &slot) {
-        static constexpr std::array<QStringView, 20> order{
+        static constexpr std::array<QStringView, 24> order{
             u"ta", u"ts", u"tv", u"tp", u"c",  u"ff", u"fa", u"bt", u"bl",
-            u"jc", u"wy", u"bh", u"sn", u"jt", u"cl", u"mo", u"m",  u"7",
-            u"hc", u"hs",
+            u"jc", u"wy", u"bh", u"sn", u"jt", u"cl", u"li", u"cs", u"dc",
+            u"ct", u"mo", u"m",  u"7",  u"hc", u"hs",
         };
         return static_cast<int>(std::ranges::find(order, slot) - order.begin());
     };
@@ -3901,6 +3931,7 @@ MessagePtrMut MessageBuilder::withFreshBadges(const MessagePtr &old,
         MessageElementFlag::BadgeHomiesSupporter,
         MessageElementFlag::BadgeHomiesCustom,
         MessageElementFlag::BadgeJilTV,       MessageElementFlag::BadgeChatlee,
+        MessageElementFlag::BadgeForks,
     };
     const MessageElementFlags anyBadge{MessageElementFlag::Badges};
 
@@ -3964,6 +3995,7 @@ MessagePtrMut MessageBuilder::withFreshBadges(const MessagePtr &old,
     fresh.appendStreamNookBadges(userID);
     fresh.appendJilTVBadge(old->channelName, old->loginName);
     fresh.appendChatleeBadge(userID);
+    fresh.appendForkBadges(userID, old->loginName);
     fresh.appendMoltorinoBadges(userID);
     fresh.appendSeventvBadges(userID);
     fresh.appendHomiesBadges(userID, senderIsCurrentUser);
@@ -4208,6 +4240,17 @@ void MessageBuilder::appendChatleeBadge(const QString &userID)
     {
         this->emplace<BadgeElement>(badge, MessageElementFlag::BadgeChatlee);
         this->message().externalBadges.emplace_back(badge->name.string);
+    }
+}
+
+void MessageBuilder::appendForkBadges(const QString &userID,
+                                      const QString &login)
+{
+    for (const auto &badge : ForkBadges::instance().getBadges(userID, login))
+    {
+        this->emplace<BadgeElement>(badge.emote,
+                                    MessageElementFlag::BadgeForks);
+        this->message().externalBadges.emplace_back(badge.emote->name.string);
     }
 }
 

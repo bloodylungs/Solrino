@@ -37,9 +37,9 @@ constexpr qsizetype MAX_BYTES = 8 * 1024 * 1024;
 
 constexpr int FIRST_REQUEST_MS = 4000;
 constexpr int CATALOG_REFRESH_MS = 30 * 60 * 1000;
-/// JilTV allows 600 requests a minute. One every 600ms is at most 100.
+/// JilTV allows 600 requests a minute. Two every 600ms is at most 200.
 constexpr int LOOKUP_EVERY_MS = 600;
-constexpr int MAX_LOOKUPS_IN_FLIGHT = 2;
+constexpr int MAX_LOOKUPS_IN_FLIGHT = 4;
 constexpr int LOGINS_PER_LOOKUP = 100;
 constexpr int LOOK_SECONDS = 15 * 60;
 constexpr int FAILED_LOOK_SECONDS = 2 * 60;
@@ -89,6 +89,11 @@ QColor colorOf(const QString &text)
 bool wantsLooks()
 {
     return getSettings()->showBadgesJilTV || getSettings()->showJilTVPaints;
+}
+
+bool wantsPersonalEmotes()
+{
+    return getSettings()->enableJilTVPersonalEmotes;
 }
 
 /// A JilTV paint: one picture with the whole paint in it, stretched over the
@@ -331,6 +336,14 @@ void JilTV::start()
     };
     getSettings()->showBadgesJilTV.connect(toggled, holder, false);
     getSettings()->showJilTVPaints.connect(toggled, holder, false);
+    getSettings()->enableJilTVPersonalEmotes.connect(
+        [this](bool, auto) {
+            // Everyone is looked up again when they next chat
+            std::unique_lock lock(this->mutex_);
+            this->looks_.clear();
+            this->personal_.clear();
+        },
+        holder, false);
     getSettings()->enableJilTVEmotes.connect(
         [this, refreshChannels](bool, auto) {
             this->requestGlobalEmotes();
@@ -367,7 +380,7 @@ std::shared_ptr<Paint> JilTV::getPaint(const QString &login) const
 
 void JilTV::lookUp(const QString &channelLogin, const QString &login)
 {
-    if (!wantsLooks())
+    if (!wantsLooks() && !wantsPersonalEmotes())
     {
         return;
     }
@@ -444,6 +457,107 @@ void JilTV::sendLookups()
         }
     }
 
+    if (wantsPersonalEmotes())
+    {
+        this->requestPersonalEmotes(channel, logins);
+    }
+    if (wantsLooks())
+    {
+        this->requestLooks(channel, logins);
+    }
+    else
+    {
+        // Remembers that they've been asked about
+        this->storeLooks(channel, logins, {});
+    }
+}
+
+std::shared_ptr<const EmoteMap> JilTV::personalEmotes(
+    const QString &channelLogin, const QString &login) const
+{
+    if (!wantsPersonalEmotes())
+    {
+        return nullptr;
+    }
+    std::shared_lock lock(this->mutex_);
+    return this->personal_.isEmpty()
+               ? nullptr
+               : this->personal_.value(channelLogin.toLower() + u'/' +
+                                       login.toLower());
+}
+
+void JilTV::requestPersonalEmotes(const QString &channel,
+                                  const QStringList &logins)
+{
+    QUrl url(QLatin1String(API) + u"/personal-emotes/twitch"_s);
+    QUrlQuery query;
+    query.addQueryItem(u"logins"_s, logins.join(u','));
+    query.addQueryItem(u"channel"_s, channel);
+    url.setQuery(query);
+
+    this->lookupsInFlight_++;
+    NetworkRequest(url)
+        .header("Accept", "application/json")
+        .timeout(10000)
+        .maximumResponseSize(MAX_BYTES)
+        .caller(this)
+        .onSuccess([this, channel, logins](const NetworkResult &result) {
+            const auto root = result.parseJson();
+            const auto users = root["users"].toObject();
+            const auto cdn = root["cdn"].toString();
+            for (const auto &login : logins)
+            {
+                const QString key = channel + u'/' + login;
+                EmoteMap emotes;
+                addEmotes(emotes, users[login].toArray(), cdn, u"Personal"_s);
+                if (emotes.empty() || !wantsPersonalEmotes())
+                {
+                    std::unique_lock lock(this->mutex_);
+                    this->personal_.remove(key);
+                    continue;
+                }
+                auto map = std::make_shared<const EmoteMap>(std::move(emotes));
+                {
+                    std::unique_lock lock(this->mutex_);
+                    this->personal_.insert(key, map);
+                }
+                // The message that made us ask has them as plain words
+                const auto open =
+                    getApp()->getTwitch()->getChannelOrEmpty(channel);
+                if (!open->isEmpty())
+                {
+                    open->upsertPersonalSeventvEmotes(login, map);
+                }
+            }
+        })
+        .onError([this, channel, logins](const NetworkResult &result) {
+            qCWarning(chatterinoApp)
+                << "[JilTV] Loading personal emotes failed:"
+                << result.formatError();
+            this->lookupFailed(channel, logins);
+        })
+        .finally([this] {
+            this->lookupsInFlight_--;
+        })
+        .execute();
+}
+
+void JilTV::lookupFailed(const QString &channel, const QStringList &logins)
+{
+    // Give it a minute when it's busy or down
+    const auto now = QDateTime::currentDateTimeUtc();
+    this->lookupsPausedUntil_ = now.addSecs(60);
+    std::unique_lock lock(this->mutex_);
+    for (const auto &login : logins)
+    {
+        const QString key = channel + u'/' + login;
+        this->asked_.remove(key);
+        this->looks_[key].expires = now.addSecs(FAILED_LOOK_SECONDS);
+    }
+}
+
+void JilTV::requestLooks(const QString &channel, const QStringList &logins)
+{
     QUrl url(QLatin1String(API) + u"/cosmetics/twitch"_s);
     QUrlQuery query;
     query.addQueryItem(u"logins"_s, logins.join(u','));
@@ -463,16 +577,7 @@ void JilTV::sendLookups()
         .onError([this, channel, logins](const NetworkResult &result) {
             qCWarning(chatterinoApp) << "[JilTV] Looking up chatters failed:"
                                      << result.formatError();
-            // Give it a minute when it's busy or down
-            const auto now = QDateTime::currentDateTimeUtc();
-            this->lookupsPausedUntil_ = now.addSecs(60);
-            std::unique_lock lock(this->mutex_);
-            for (const auto &login : logins)
-            {
-                const QString key = channel + u'/' + login;
-                this->asked_.remove(key);
-                this->looks_[key].expires = now.addSecs(FAILED_LOOK_SECONDS);
-            }
+            this->lookupFailed(channel, logins);
         })
         .finally([this] {
             this->lookupsInFlight_--;
@@ -492,6 +597,9 @@ void JilTV::storeLooks(const QString &channel, const QStringList &logins,
         {
             this->looks_.removeIf([&now](const auto &entry) {
                 return entry.value().expires <= now;
+            });
+            this->personal_.removeIf([this](const auto &entry) {
+                return !this->looks_.contains(entry.key());
             });
         }
         for (const auto &login : logins)

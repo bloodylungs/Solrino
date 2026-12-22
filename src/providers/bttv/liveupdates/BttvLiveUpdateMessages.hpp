@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 
 namespace chatterino {
@@ -42,6 +43,8 @@ struct BttvLiveUpdateUserUpdateMessage {
 
     QString userID;
     QJsonObject badgeObject;
+    /// Personal emotes, for BetterTTV Pro users
+    QJsonArray emotes;
 
     bool validate() const;
     bool hasBadge() const;

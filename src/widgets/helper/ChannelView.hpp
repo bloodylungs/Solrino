@@ -319,6 +319,9 @@ public:
     pajlada::Signals::Signal<const MessageLayoutElement *,
                              Qt::KeyboardModifiers>
         elementClicked;
+    /// With setHoverAnimateOnly: the picture under the mouse changed. nullptr
+    /// when there's none.
+    pajlada::Signals::Signal<const MessageLayoutElement *> elementHovered;
     pajlada::Signals::Signal<const Link &, Qt::KeyboardModifiers> linkClicked;
     pajlada::Signals::Signal<QMenu *, const MessageLayoutElement *>
         messageMenuCreated;
