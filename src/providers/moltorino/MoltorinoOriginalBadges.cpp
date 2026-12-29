@@ -102,6 +102,85 @@ std::vector<MoltorinoOriginalBadges::OwnedBadge>
     return this->owned_.value(userId);
 }
 
+void MoltorinoOriginalBadges::wear(
+    const QString &userId, const QString &badgeId,
+    std::function<void(const QString &error)> done)
+{
+    const auto url = QString::fromLatin1(LIST_URL) + QStringLiteral("/me");
+    const auto reason = [](const NetworkResult &result) {
+        const auto message = result.parseJson()
+                                 .value("error")
+                                 .toObject()
+                                 .value("message")
+                                 .toString();
+        return message.isEmpty() ? result.formatError() : message;
+    };
+    // Their badge order is saved together with the badge, so it's read first
+    // and sent back as it was
+    NetworkRequest(url + QStringLiteral("?userId=") + userId)
+        .header("Accept", "application/json")
+        .timeout(10000)
+        .maximumResponseSize(1024 * 1024)
+        .caller(this)
+        .onSuccess([this, url, userId, badgeId, done,
+                    reason](const NetworkResult &result) {
+            const auto profile =
+                result.parseJson().value("profile").toObject();
+            if (!profile.value("order").isArray())
+            {
+                done(QStringLiteral("Moltorino's answer couldn't be read."));
+                return;
+            }
+            NetworkRequest(url, NetworkRequestType::Put)
+                .json(QJsonObject{
+                    {"userId", userId},
+                    {"revision", profile.value("revision").toInt()},
+                    {"layoutSchemaVersion", 1},
+                    {"order", profile.value("order")},
+                    {"hidden", profile.value("hidden").toArray()},
+                    {"selectedBadge", badgeId},
+                    {"badgeSelectionExplicit", true},
+                })
+                .timeout(10000)
+                .maximumResponseSize(1024 * 1024)
+                .caller(this)
+                .onSuccess([this, userId, badgeId,
+                            done](const NetworkResult &result) {
+                    const auto worn = result.parseJson()
+                                          .value("profile")
+                                          .toObject()
+                                          .value("selectedBadge")
+                                          .toString();
+                    if (worn != badgeId)
+                    {
+                        done(QStringLiteral("Moltorino didn't confirm it."));
+                        return;
+                    }
+                    {
+                        std::unique_lock lock(this->mutex_);
+                        this->users_.remove(userId);
+                        for (auto &badge : this->owned_[userId])
+                        {
+                            badge.active = badge.id == badgeId;
+                            if (badge.active)
+                            {
+                                this->users_.insert(userId, badge.emote);
+                            }
+                        }
+                    }
+                    done({});
+                })
+                .onError([done, reason](const NetworkResult &result) {
+                    done(reason(result));
+                })
+                .execute();
+        })
+        .onError([done, reason](const NetworkResult &result) {
+            done(reason(result));
+        })
+        .execute();
+}
+
 void MoltorinoOriginalBadges::request()
 {
     NetworkRequest(QString::fromLatin1(LIST_URL))

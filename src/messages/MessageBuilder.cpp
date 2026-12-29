@@ -2118,6 +2118,12 @@ std::pair<MessagePtrMut, HighlightAlert> MessageBuilder::makeIrcMessage(
         builder.appendStreamNookBadges(userID);
         builder.appendJilTVBadge(builder->channelName, builder->loginName);
         builder.appendChatleeBadge(userID);
+        if (twitchChannel != nullptr && twitchChannel->isLive() &&
+            twitchChannel->accessStreamStatus()->game ==
+                QStringLiteral("League of Legends"))
+        {
+            ForkBadges::instance().askRank(builder->loginName);
+        }
         builder.appendForkBadges(userID, builder->loginName);
         builder.appendMoltorinoBadges(userID);
         builder.appendSeventvBadges(userID);
@@ -3886,10 +3892,13 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
     }
     const auto customRankCount = requestedRanks.size();
     const auto defaultRank = [](const QString &slot) {
-        static constexpr std::array<QStringView, 24> order{
+        static constexpr std::array<QStringView, 39> order{
             u"ta", u"ts", u"tv", u"tp", u"c",  u"ff", u"fa", u"bt", u"bl",
             u"jc", u"wy", u"bh", u"sn", u"jt", u"cl", u"li", u"cs", u"dc",
-            u"ct", u"mo", u"m",  u"7",  u"hc", u"hs",
+            u"ct", u"sa", u"md", u"pb", u"pe", u"uc",
+            u"bc", u"en", u"7o", u"fo", u"tg",
+            u"bo", u"tw", u"cx", u"cy", u"el",
+            u"mo", u"m",  u"7",  u"hc", u"hs",
         };
         return static_cast<int>(std::ranges::find(order, slot) - order.begin());
     };

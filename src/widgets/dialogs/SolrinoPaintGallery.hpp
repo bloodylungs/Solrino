@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVector>
 #include <QWidget>
@@ -28,7 +29,8 @@ public:
     std::function<void(const QString &)> paintChosen;
 
     void setIdentity(const QString &displayName, const QColor &color);
-    void setSelected(const QString &paintId);
+    /// `shown` is false while a 7TV or JilTV paint shows instead
+    void setSelected(const QString &paintId, bool shown = true);
     void setStatus(const QString &text, bool error = false);
     void setUiScale(float scale);
 
@@ -42,10 +44,12 @@ private:
 
     void setFilter(Filter filter);
     void setSort(const QString &mode);
+    void setSearch(const QString &text);
     void relayout();
     void animateTiles();
 
     QLabel *status_{};
+    QLabel *empty_{};
     QScrollArea *scroll_{};
     QWidget *grid_{};
     QGridLayout *gridLayout_{};
@@ -55,6 +59,8 @@ private:
     Filter filter_ = Filter::All;
     /// default, newest, oldest, az or za
     QString sort_;
+    /// What's typed in the search box, split into words
+    QStringList search_;
     int columns_ = 0;
     float uiScale_ = 1.F;
 };

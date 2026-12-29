@@ -66,6 +66,14 @@ void ChatterinoBadges::loadChatterinoBadges()
 
             std::unique_lock lock(this->mutex_);
 
+            if (jsonRoot.value("badges").toArray().isEmpty())
+            {
+                return;
+            }
+            // Loaded again: the numbers below are places in this list
+            this->emotes.clear();
+            this->badgeMap.clear();
+            this->kickMapping.clear();
             int index = 0;
             for (const auto &jsonBadgeValue :
                  jsonRoot.value("badges").toArray())

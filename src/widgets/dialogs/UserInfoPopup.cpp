@@ -42,6 +42,7 @@
 #include "providers/kick/KickChatServer.hpp"
 #include "providers/moltorino/MoltorinoAuth.hpp"
 #include "providers/moltorino/MoltorinoSupporterBadges.hpp"
+#include "providers/moltorino/SolrinoPaints.hpp"
 #include "providers/pronouns/Pronouns.hpp"
 #include "providers/seventv/SeventvBadges.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
@@ -2436,8 +2437,8 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
                 .assign(&this->ui_.createdDateLabel);
             vbox.emplace<Label>("").assign(&this->ui_.lastLiveLabel);
             vbox->addWidget(paintButton);
-            // Wearing a Solrino paint doesn't take off a 7TV one, so both
-            // show: the Solrino paint above, the 7TV paint here
+            // People can have a Solrino, a 7TV and a JilTV paint. The one that
+            // shows is above, and the others are listed under it
             auto *seventvPaint = new UsercardPaintButton(this);
             seventvPaint->hide();
             this->ui_.identitySeventvPaint = seventvPaint;
@@ -2467,6 +2468,11 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
                                  }
                              });
             vbox->addWidget(jilTVPaint);
+            // And the Solrino paint they picked, while they show another
+            auto *solrinoPaint = new UsercardPaintButton(this);
+            solrinoPaint->hide();
+            this->ui_.identitySolrinoPaint = solrinoPaint;
+            vbox->addWidget(solrinoPaint);
             createUsercardColorRow(vbox, &this->ui_.userColorRow,
                                    &this->ui_.userColorSwatch,
                                    &this->ui_.userColorLabel);
@@ -2934,7 +2940,8 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
                 this->ui_.identityPaint);
             paint->refreshAnimationFrame();
             for (auto *extra : {this->ui_.identitySeventvPaint,
-                                this->ui_.identityJilTVPaint})
+                                this->ui_.identityJilTVPaint,
+                                this->ui_.identitySolrinoPaint})
             {
                 if (extra->isVisible())
                 {
@@ -2990,6 +2997,9 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
         ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
                                                 this->scale()));
     static_cast<UsercardPaintButton *>(this->ui_.identityJilTVPaint)
+        ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
+                                                this->scale()));
+    static_cast<UsercardPaintButton *>(this->ui_.identitySolrinoPaint)
         ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
                                                 this->scale()));
     this->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Policy::Ignored);
@@ -7220,34 +7230,31 @@ void UserInfoPopup::refreshIdentityPaint()
     button->setVisible(visible);
     this->updateIdentityStripVisibility();
 
-    // Their real 7TV paint too, when the line above shows a Solrino paint
-    auto *seventv =
-        static_cast<UsercardPaintButton *>(this->ui_.identitySeventvPaint);
-    std::shared_ptr<Paint> extra;
-    if (visible && button->isSolrinoPaint() && !this->isYouTube_ &&
-        !this->isTikTok_)
-    {
-        extra = getApp()->getSeventvPaints()->getSeventvOnlyPaint(
-            this->userName_.toLower(), this->isKick_);
-    }
-    const bool showExtra =
-        extra && !extra->getName().isEmpty() && !extra->id.isEmpty();
-    seventv->setPaint(showExtra ? std::move(extra) : nullptr);
-    seventv->setUserColor(this->identityUserColor_);
-    seventv->setVisible(showExtra);
-
-    auto *jilTV =
-        static_cast<UsercardPaintButton *>(this->ui_.identityJilTVPaint);
-    std::shared_ptr<Paint> jilTVPaint;
-    if (visible && !button->isJilTVPaint() && !this->isYouTube_ &&
-        !this->isTikTok_ && !this->isKick_)
-    {
-        jilTVPaint = JilTV::instance().getPaint(this->userName_);
-    }
-    const bool showJilTV = jilTVPaint != nullptr;
-    jilTV->setPaint(std::move(jilTVPaint));
-    jilTV->setUserColor(this->identityUserColor_);
-    jilTV->setVisible(showJilTV);
+    // The paints they have besides the one that shows
+    const bool list = visible && !this->isYouTube_ && !this->isTikTok_;
+    const auto fill = [&](QWidget *row, std::shared_ptr<Paint> extra) {
+        const bool show =
+            extra && !extra->getName().isEmpty() && !extra->id.isEmpty();
+        auto *line = static_cast<UsercardPaintButton *>(row);
+        line->setPaint(show ? std::move(extra) : nullptr);
+        line->setUserColor(this->identityUserColor_);
+        line->setVisible(show);
+    };
+    const bool showsSolrino = button->isSolrinoPaint();
+    const bool showsJilTV = button->isJilTVPaint();
+    fill(this->ui_.identitySeventvPaint,
+         list && (showsSolrino || showsJilTV)
+             ? getApp()->getSeventvPaints()->getSeventvOnlyPaint(
+                   this->userName_.toLower(), this->isKick_)
+             : nullptr);
+    fill(this->ui_.identityJilTVPaint,
+         list && !showsJilTV && !this->isKick_
+             ? JilTV::instance().getPaint(this->userName_)
+             : nullptr);
+    fill(this->ui_.identitySolrinoPaint,
+         list && !showsSolrino && !this->isKick_
+             ? SolrinoPaints::instance().pickedPaint(this->userName_)
+             : nullptr);
 }
 
 void UserInfoPopup::updateFollowButtonAppearance()

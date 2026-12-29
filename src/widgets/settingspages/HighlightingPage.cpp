@@ -2201,7 +2201,12 @@ HighlightingPage::HighlightingPage()
                                  "Flash\ntaskbar", "Enable\nregex",
                                  "Case-\nsensitive", "Play\nsound",
                                  "Custom\nsound", "Message\ncolor",
-                                 "Matched\ntext", "Applies\nin"});
+                                 "Matched\ntext", "Applies\nin",
+                                 "Ping\npopup"});
+                // Next to the other yes or no choices
+                view->getTableView()->horizontalHeader()->moveSection(
+                    HighlightModel::Column::PingPopup,
+                    HighlightModel::Column::FlashTaskbar);
                 view->getTableView()->horizontalHeader()->setSectionResizeMode(
                     QHeaderView::Fixed);
                 view->getTableView()->horizontalHeader()->setSectionResizeMode(
@@ -2391,6 +2396,8 @@ HighlightingPage::HighlightingPage()
                     HighlightModel::Column::CaseSensitive);
                 view->getTableView()->horizontalHeader()->hideSection(
                     HighlightModel::Column::MatchAppearance);
+                view->getTableView()->horizontalHeader()->hideSection(
+                    HighlightModel::Column::PingPopup);
 
                 view->setTitles({"Username", "Show in\nMentions",
                                  "Flash\ntaskbar", "Enable\nregex",

@@ -209,6 +209,13 @@ std::shared_ptr<Paint> SeventvPaints::getPaint(const QString &userName,
         {
             return solrino;
         }
+        if (SolrinoPaints::instance().prefersJilTV(userName))
+        {
+            if (auto jiltv = JilTV::instance().getPaint(userName))
+            {
+                return jiltv;
+            }
+        }
     }
 
     if (auto paint = this->getSeventvOnlyPaint(userName, kick))
@@ -922,30 +929,31 @@ void SeventvPaints::assignPaintToUsers(
     }
 }
 
-void SeventvPaints::setTwitchUserPaint(const QString &login,
-                                       const QString &paintID)
+bool SeventvPaints::setUserPaint(const QString &login, bool kick,
+                                 const QString &paintID)
 {
     const auto user = login.toLower();
     const auto normalized = normalizePaintID(paintID);
     if (user.isEmpty())
     {
-        return;
+        return false;
     }
     bool changed = false;
     {
         std::unique_lock lock(this->mutex_);
-        auto it = this->twitchPaintMap_.find(user);
+        auto &worn = kick ? this->kickPaintMap_ : this->twitchPaintMap_;
+        auto it = worn.find(user);
         if (!isValidPaintID(normalized))
         {
-            if (it != this->twitchPaintMap_.end())
+            if (it != worn.end())
             {
-                this->twitchPaintMap_.erase(it);
+                worn.erase(it);
                 changed = true;
             }
         }
-        else if (it == this->twitchPaintMap_.end())
+        else if (it == worn.end())
         {
-            this->twitchPaintMap_.emplace(user, normalized);
+            worn.emplace(user, normalized);
             changed = true;
         }
         else if (it->second != normalized)
@@ -960,16 +968,52 @@ void SeventvPaints::setTwitchUserPaint(const QString &login,
     }
     if (changed)
     {
-        this->notifyPaintChanged({{user, false}}, true);
+        this->notifyPaintChanged({{user, kick}}, true);
     }
+    return changed;
+}
+
+bool SeventvPaints::setUserBadge(const Wearer &user, const QString &badgeID)
+{
+    auto *app = tryGetApp();
+    if (app == nullptr)
+    {
+        return false;
+    }
+    auto *badges = app->getSeventvBadges();
+    const auto current = user.kick ? badges->getKickBadge(user.id.toULongLong())
+                                   : badges->getBadge(UserId{user.id});
+    const QJsonObject json{{"id", user.id}, {"username", user.login}};
+    const std::vector<seventv::eventapi::User> who{
+        user.kick ? seventv::eventapi::User(seventv::eventapi::KickUser(json))
+                  : seventv::eventapi::User(
+                        seventv::eventapi::TwitchUser(json))};
+    if (current && (*current)->id.string == badgeID)
+    {
+        return false;
+    }
+    if (current)
+    {
+        badges->clearBadgeFromUsers((*current)->id.string, who);
+    }
+    if (badgeID.isEmpty())
+    {
+        return current.has_value();
+    }
+    badges->assignBadgeToUsers(badgeID, who);
+    badges->loadBadgeByID(badgeID);
+    badges->backfillUsers(who);
+    return true;
 }
 
 void SeventvPaints::reload(
-    const std::vector<std::pair<QString, QString>> &users)
+    const std::vector<Wearer> &users,
+    std::function<void(int changed, bool answered)> done)
 {
     // Paints that failed, weren't found or got stuck are asked for again
     QStringList again;
     std::vector<std::pair<QString, bool>> everyone;
+    std::vector<std::shared_ptr<Paint>> broken;
     {
         std::shared_lock lock(this->mutex_);
         for (const auto &[id, state] : this->paintLoadStates_)
@@ -987,6 +1031,22 @@ void SeventvPaints::reload(
             }
             everyone.emplace_back(login, false);
         }
+        for (const auto &[login, id] : this->kickPaintMap_)
+        {
+            if (!this->knownPaints_.contains(id))
+            {
+                again.append(id);
+            }
+            everyone.emplace_back(login, true);
+        }
+        // Pictures that didn't arrive
+        for (const auto &[id, paint] : this->knownPaints_)
+        {
+            if (paint->failed())
+            {
+                broken.push_back(paint);
+            }
+        }
     }
     {
         std::unique_lock lock(this->mutex_);
@@ -1003,65 +1063,104 @@ void SeventvPaints::reload(
     }
     this->notifyPaintChanged(std::move(everyone), true);
 
-    // Ask 7TV what the people in this chat wear now, a few at a time
-    int delay = 0;
-    for (const auto &[userId, login] : users)
+    for (const auto &paint : broken)
     {
-        QTimer::singleShot(delay, &this->lifetimeGuard_,
-                           [this, userId, login] {
-            auto *app = tryGetApp();
-            if (app == nullptr)
+        paint->ensureLoaded(true);
+    }
+
+    // What everyone wears now, 50 people in one question
+    struct Progress {
+        int waiting = 0;
+        int changed = 0;
+        bool answered = false;
+        std::function<void(int, bool)> done;
+    };
+    constexpr size_t AT_ONCE = 50;
+    auto progress = std::make_shared<Progress>();
+    progress->done = std::move(done);
+    progress->waiting = static_cast<int>((users.size() + AT_ONCE - 1) / AT_ONCE);
+    if (progress->waiting == 0)
+    {
+        if (progress->done)
+        {
+            progress->done(0, true);
+        }
+        return;
+    }
+    const auto finishOne = [progress] {
+        if (--progress->waiting == 0 && progress->done)
+        {
+            progress->done(progress->changed, progress->answered);
+        }
+    };
+
+    static const QRegularExpression digits(
+        QStringLiteral("^[0-9]{1,20}$"));
+    int delay = 0;
+    for (size_t from = 0; from < users.size(); from += AT_ONCE)
+    {
+        std::vector<Wearer> some(
+            users.begin() + static_cast<ptrdiff_t>(from),
+            users.begin() +
+                static_cast<ptrdiff_t>(std::min(from + AT_ONCE, users.size())));
+        std::erase_if(some, [](const Wearer &user) {
+            return !digits.match(user.id).hasMatch();
+        });
+        QString query = QStringLiteral("{users{");
+        for (const auto &user : some)
+        {
+            query += QStringLiteral(
+                         "%1%2:userByConnection(platform:%3,platformId:\"%2\")"
+                         "{style{activePaintId activeBadgeId}} ")
+                         .arg(user.kick ? u"k" : u"t", user.id,
+                              user.kick ? u"KICK" : u"TWITCH");
+        }
+        query += QStringLiteral("}}");
+        QTimer::singleShot(delay, &this->lifetimeGuard_, [=, this,
+                                                          some = std::move(
+                                                              some)] {
+            if (some.empty())
             {
+                finishOne();
                 return;
             }
-            app->getSeventvAPI()->getUserByTwitchID(
-                userId,
-                [this, login, userId](const QJsonObject &json,
-                                      const QByteArray &) {
-                    const auto style = json.value("user")
+            NetworkRequest("https://7tv.io/v4/gql", NetworkRequestType::Post)
+                .caller(&this->lifetimeGuard_)
+                .timeout(15000)
+                .maximumResponseSize(512 * 1024)
+                .json(QJsonObject{{"query", query}})
+                .onSuccess([this, some, progress](const NetworkResult &result) {
+                    const auto found = result.parseJson()
+                                           .value("data")
                                            .toObject()
-                                           .value("style")
+                                           .value("users")
                                            .toObject();
-                    this->setTwitchUserPaint(
-                        login, style.value("paint_id").toString());
-
-                    // Their 7TV badge too
-                    auto *app = tryGetApp();
-                    if (app == nullptr)
+                    for (const auto &user : some)
                     {
-                        return;
-                    }
-                    auto *badges = app->getSeventvBadges();
-                    const UserId id{userId};
-                    const auto badge = style.value("badge_id").toString();
-                    const auto current = badges->getBadge(id);
-                    if (badge.isEmpty())
-                    {
-                        if (current)
+                        const auto answer = found.value(
+                            (user.kick ? QStringLiteral("k")
+                                       : QStringLiteral("t")) +
+                            user.id);
+                        if (answer.isUndefined())
                         {
-                            badges->clearBadgeFromUser((*current)->id.string,
-                                                       id);
+                            // Not an answer, so they keep what they have
+                            continue;
                         }
-                        return;
+                        progress->answered = true;
+                        const auto style =
+                            answer.toObject().value("style").toObject();
+                        const bool paint = this->setUserPaint(
+                            user.login, user.kick,
+                            style.value("activePaintId").toString());
+                        const bool badge = setUserBadge(
+                            user, style.value("activeBadgeId").toString());
+                        progress->changed += paint || badge ? 1 : 0;
                     }
-                    if (current && (*current)->id.string == badge)
-                    {
-                        return;
-                    }
-                    if (current)
-                    {
-                        badges->clearBadgeFromUser((*current)->id.string, id);
-                    }
-                    const std::vector<seventv::eventapi::User> users{
-                        seventv::eventapi::TwitchUser(QJsonObject{
-                            {"id", userId}, {"username", login}})};
-                    badges->assignBadgeToUsers(badge, users);
-                    badges->loadBadgeByID(badge);
-                    badges->backfillUsers(users);
-                },
-                [](const auto &...) {});
+                })
+                .finally(finishOne)
+                .execute();
         });
-        delay += 120;
+        delay += 250;
     }
 }
 

@@ -50,6 +50,14 @@ public:
         /// A picture stretched over the name, used instead of `color`. This is
         /// its resource path, and the website uses the same file name.
         QString image;
+        /// Fill the name and cut off what sticks out, instead of stretching the
+        /// picture. A pattern keeps its shape on long names this way.
+        bool fillName = false;
+        /// Made for one person: their Twitch user ID. The badge server
+        /// checks it. Empty for paints everyone can wear.
+        QString onlyFor;
+
+        bool canBeWornBy(const QString &userId) const;
     };
 
     explicit SolrinoPaint(Style style);
@@ -62,7 +70,7 @@ public:
 
 protected:
     qint64 sourcePixmapCacheKey() const override;
-    bool thickLetters() const override;
+    qreal extraLetterWidth() const override;
 
 private:
     /// The picture to show now, for paints made from one
@@ -82,6 +90,8 @@ class SolrinoPaints
 {
 public:
     static constexpr auto ID_PREFIX = "solrino:";
+    /// Worn like a paint by people who'd rather show their JilTV paint
+    static constexpr auto SHOW_JILTV = "show_jiltv";
 
     static SolrinoPaints &instance();
 
@@ -94,8 +104,18 @@ public:
     /// The paint someone is wearing, by Twitch login
     std::shared_ptr<SolrinoPaint> forLogin(const QString &login) const;
 
+    /// Whether this person shows their JilTV paint before their 7TV one
+    bool prefersJilTV(const QString &login) const;
+
     /// The paint this person chose on this device, or empty for none
     QString ownPaint(const QString &login) const;
+
+    /// The Solrino paint this person picked, also while they show their 7TV
+    /// or JilTV paint instead. Null if they have none.
+    std::shared_ptr<SolrinoPaint> pickedPaint(const QString &login) const;
+
+    /// Keeps the picked paint of an account on this device
+    void setPickedPaint(const QString &login, const QString &paintId);
 
     /// Wears a paint (or none, when `paintId` is empty) on this device right
     /// away, and saves it to the Solrino server so other people see it.
@@ -120,6 +140,7 @@ private:
     std::atomic<bool> anyWorn_{false};
     mutable std::shared_mutex mutex_;
     std::unordered_map<QString, QString> serverPaints_;
+    std::unordered_map<QString, QString> serverPicked_;
     std::unordered_map<QString, QString> ownPaints_;
 };
 

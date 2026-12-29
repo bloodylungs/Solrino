@@ -352,6 +352,17 @@ void JilTV::start()
         holder, false);
 }
 
+void JilTV::reload()
+{
+    this->requestCatalog();
+    // They keep what they have until the new answer arrives
+    std::unique_lock lock(this->mutex_);
+    for (auto &look : this->looks_)
+    {
+        look.expires = {};
+    }
+}
+
 EmotePtr JilTV::getBadge(const QString &channelLogin, const QString &login)
 {
     this->lookUp(channelLogin, login);
@@ -391,7 +402,7 @@ void JilTV::lookUp(const QString &channelLogin, const QString &login)
     {
         std::shared_lock lock(this->mutex_);
         const auto look = this->looks_.constFind(key);
-        if ((look != this->looks_.cend() && look->expires > now) ||
+        if ((look != this->looks_.cend() && look->expires.isValid() && look->expires > now) ||
             this->asked_.contains(key))
         {
             return;

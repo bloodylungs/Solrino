@@ -95,6 +95,9 @@ private:
         QLabel *automodLabel;
         QLineEdit *automodChannel;
 
+        detail::AutoCheckedRadioButton *everything;
+        QLabel *everythingLabel;
+
         QLineEdit *kickName;
         QLineEdit *youtubeSource;
         QLineEdit *tiktokSource;

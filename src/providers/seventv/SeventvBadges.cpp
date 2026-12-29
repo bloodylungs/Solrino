@@ -43,6 +43,13 @@ SeventvBadges::SeventvBadges()
     });
 }
 
+void SeventvBadges::reload()
+{
+    this->deferredBadges_.clear();
+    this->catalogRequested_ = false;
+    this->prefetchCatalog();
+}
+
 void SeventvBadges::prefetchCatalog()
 {
     if (this->catalogRequested_)

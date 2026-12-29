@@ -359,12 +359,15 @@ void ReplyThreadPopup::fitToScreen()
 }
 
 void ReplyThreadPopup::setThread(std::shared_ptr<MessageThread> thread,
-                                 std::weak_ptr<Channel> channel)
+                                 std::weak_ptr<Channel> channel,
+                                 MessagePtr target)
 {
     this->thread_ = std::move(thread);
     this->channel_ = channel.lock();
-    this->ui_.replyInput->setReply(
-        this->thread_ ? this->thread_->root() : nullptr, std::move(channel));
+    this->replyTarget_ = target != nullptr ? std::move(target)
+                         : this->thread_   ? this->thread_->root()
+                                           : nullptr;
+    this->ui_.replyInput->setReply(this->replyTarget_, std::move(channel));
     this->addMessagesFromThread();
     this->updateInputUI();
 
@@ -385,6 +388,16 @@ void ReplyThreadPopup::setThread(std::shared_ptr<MessageThread> thread,
 
     this->replySubscriptionSignal_ =
         this->thread_->subscriptionUpdated.connect(updateCheckbox);
+}
+
+void ReplyThreadPopup::setReplyTarget(const MessagePtr &target)
+{
+    this->replyTarget_ = target;
+    this->ui_.replyInput->setReply(
+        target, this->channel_ ? this->channel_
+                               : this->split_->getSelectedChannel());
+    this->updateInputUI();
+    this->giveFocus(Qt::OtherFocusReason);
 }
 
 void ReplyThreadPopup::addMessagesFromThread()
@@ -441,7 +454,12 @@ void ReplyThreadPopup::addMessagesFromThread()
         std::make_unique<pajlada::Signals::ScopedConnection>(
             sourceChannel->messageAppended.connect(
                 [this](MessagePtr &message, auto) {
-                    if (message->replyThread == this->thread_)
+                    // The chat can have made a new thread for the same first
+                    // message by now
+                    if (message->replyThread == this->thread_ ||
+                        (message->replyThread != nullptr &&
+                         message->replyThread->rootId() ==
+                             this->thread_->rootId()))
                     {
                         auto overrideFlags =
                             std::optional<MessageFlags>(message->flags);
@@ -492,7 +510,11 @@ void ReplyThreadPopup::updateInputUI()
     }
     else
     {
-        placeholderText = QStringLiteral("Reply as %1...").arg(name);
+        placeholderText =
+            this->replyTarget_ == nullptr
+                ? QStringLiteral("Reply as %1...").arg(name)
+                : QStringLiteral("Reply to %1 as %2...")
+                      .arg(this->replyTarget_->displayName, name);
     }
 
     this->ui_.replyInput->setPlaceholderText(placeholderText);

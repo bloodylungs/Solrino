@@ -3556,53 +3556,79 @@ void TwitchGql::getModeratorCommentSharingSetting(
         .execute();
 }
 
-void TwitchGql::useChatNotificationToken(
-    const QString &channelLogin, const QString &message,
-    const QString &oauthToken, std::function<void(bool)> successCallback,
+void TwitchGql::getBitsBalance(
+    const QString &oauthToken, std::function<void(int)> successCallback,
     std::function<void(const QString &)> failureCallback)
 {
+    makeTvInlineGqlRequest(
+        "query SolrinoBitsBalance { currentUser { bitsBalance } }", {},
+        oauthToken)
+        .onSuccess([successCallback,
+                    failureCallback](const NetworkResult &result) {
+            const auto balance = payloadDataObject(result.parseJsonValue())
+                                     .value("currentUser")
+                                     .toObject()
+                                     .value("bitsBalance");
+            if (!balance.isDouble())
+            {
+                failureCallback("Twitch didn't say");
+                return;
+            }
+            successCallback(balance.toInt());
+        })
+        .onError([failureCallback](const NetworkResult &result) {
+            failureCallback(result.formatError());
+        })
+        .execute();
+}
+
+void TwitchGql::sendCheer(const QString &channelId, const QString &cheerId,
+                          int bits, const QString &message,
+                          const QString &oauthToken,
+                          std::function<void()> successCallback,
+                          std::function<void(const QString &)> failureCallback)
+{
     static const char *query = R"(
-        mutation SolrinoShareWatchStreak(
-            $input: UseChatNotificationTokenInput!
-        ) {
-            useChatNotificationToken(input: $input) {
-                isSuccess
+        mutation SolrinoSendCheer($input: SendCheerInput!) {
+            sendCheer(input: $input) {
+                __typename
             }
         }
     )";
-
-    QJsonObject input;
-    input.insert(QStringLiteral("channelLogin"), channelLogin);
-    input.insert(QStringLiteral("includeStreak"), true);
-    if (!message.trimmed().isEmpty())
-    {
-        input.insert(QStringLiteral("message"), message.trimmed());
-    }
-    QJsonObject variables;
-    variables.insert(QStringLiteral("input"), input);
-
-    makeInlineGqlRequest(query, variables, oauthToken)
+    const auto content =
+        QStringLiteral("Cheer%1 %2").arg(bits).arg(message).trimmed();
+    const QJsonObject variables{
+        {"input",
+         QJsonObject{
+             {"id", cheerId},
+             {"targetID", channelId},
+             {"bits", bits},
+             {"content", content},
+             {"isAutoModEnabled", true},
+             {"shouldCheerAnyway", false},
+         }},
+    };
+    // Sent once and never tried again by itself: it spends money
+    makeTvInlineGqlRequest(query, variables, oauthToken)
         .onSuccess([successCallback,
                     failureCallback](const NetworkResult &result) {
             const auto root = result.parseJsonValue();
-            if (root.isUndefined() || root.isNull())
+            const auto payload =
+                payloadDataObject(root).value("sendCheer").toObject();
+            if (rejectGqlOrPayloadError(root, payload, "Failed to cheer",
+                                        failureCallback))
             {
-                failureCallback("Failed to parse GQL response");
                 return;
             }
-            const auto gqlError = extractFirstGqlErrorMessage(root);
-            if (!gqlError.isEmpty())
+            if (payload.isEmpty())
             {
-                failureCallback("Twitch API Error: " + gqlError);
+                failureCallback("no answer");
                 return;
             }
-            const auto payload = payloadDataObject(root)
-                                     .value("useChatNotificationToken")
-                                     .toObject();
-            successCallback(payload.value("isSuccess").toBool(false));
+            successCallback();
         })
         .onError([failureCallback](const NetworkResult &result) {
-            failureCallback("Network Error: " + result.formatError());
+            failureCallback(result.formatError());
         })
         .execute();
 }

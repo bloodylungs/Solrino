@@ -30,6 +30,7 @@
 #include "singletons/Fonts.hpp"
 #include "providers/seventv/SeventvMyEmotes.hpp"
 #include "singletons/Settings.hpp"
+#include "singletons/SolrinoBadgeRefresh.hpp"
 #include "singletons/Theme.hpp"
 #include "singletons/ThemeCustomization.hpp"
 #include "singletons/WindowManager.hpp"
@@ -1371,6 +1372,11 @@ void Split::addShortcuts()
              auto *twitchChannel = dynamic_cast<TwitchChannel *>(channel.get());
 
              twitchChannel->createClip({}, {});
+             return "";
+         }},
+        {"reloadBadgesAndPaints",
+         [this](const std::vector<QString> &) -> QString {
+             reloadBadgesAndPaints(this->getChannel());
              return "";
          }},
         {"reloadEmotes",

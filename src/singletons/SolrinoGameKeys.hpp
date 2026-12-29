@@ -8,18 +8,26 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
+#include <memory>
 #include <vector>
 
 class QShortcut;
 
 namespace chatterino {
 
-/// Keys that switch your own stream to a game with one press.
+class TwitchChannel;
+
+/// Keys that switch a stream to a game with one press: your own, or the one
+/// whose chat you're in if you're a mod there.
 ///
-/// To stay out of the way of typing and playing, a key has to be F13 to F24,
-/// or any other key together with two of Ctrl, Alt and Shift. They only work
-/// while Solrino is in front, unless "Work everywhere" is on.
+/// Any key works. F13 to F24 and keys with two of Ctrl, Alt and Shift are
+/// Solrino's alone while it's open. Simpler ones, like ";" or "1", are only
+/// watched: they still type and still reach the game. In Solrino itself they
+/// count unless something is being typed; the empty chat box, which nearly
+/// always has the cursor, doesn't stop them. All only work while Solrino is in front, unless "Work
+/// everywhere" is on.
 class SolrinoGameKeys final : public QObject, public QAbstractNativeEventFilter
 {
 public:
@@ -28,6 +36,8 @@ public:
         QString name;
         /// Empty until one is chosen
         QKeySequence key;
+        /// The number Windows knows the key by, or 0
+        int native = 0;
     };
 
     static SolrinoGameKeys &instance();
@@ -40,9 +50,12 @@ public:
     void remove(const QString &id);
     /// Sets a game's key, or removes it with an empty one. Returns why the key
     /// can't be used, or an empty string if it's set.
-    QString setKey(const QString &id, const QKeySequence &key);
+    QString setKey(const QString &id, const QKeySequence &key, int native);
+    /// Something good to know about a key that was just set, or an empty string
+    QString adviceFor(const QKeySequence &key) const;
+    static QString nameOf(const QKeySequence &key);
 
-    /// Switches your stream to the game now
+    /// Switches your own stream to the game now
     void switchTo(const QString &id);
 
     /// Turns the keys off while a new one is being pressed in settings
@@ -58,6 +71,7 @@ public:
 
     bool nativeEventFilter(const QByteArray &eventType, void *message,
                            qintptr *result) override;
+    bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
     SolrinoGameKeys() = default;
@@ -66,8 +80,14 @@ private:
     void save();
     void applyKeys();
     void releaseKeys();
-    /// Why this key would get in the way, or an empty string if it won't
+    /// Why this key can't be used, or an empty string if it can
     QString problemWith(const QKeySequence &key, const QString &gameId) const;
+    void checkWatched();
+    /// A game's key was pressed
+    void pressed(const QString &id);
+    /// Switches the game in someone else's chat
+    void switchIn(const std::shared_ptr<TwitchChannel> &channel,
+                  const Game &game);
     void report(const QString &text);
 
     std::vector<Game> games_;
@@ -76,6 +96,16 @@ private:
     /// them by
     QStringList registered_;
     QStringList taken_;
+    struct Watched {
+        QString gameId;
+        int native = 0;
+        Qt::KeyboardModifiers modifiers;
+        bool down = true;
+    };
+    std::vector<Watched> watched_;
+    /// The watched key being held down in Solrino, or 0
+    int heldHere_ = 0;
+    QTimer watchTimer_;
     bool paused_ = false;
     /// Goes up with each press, so only the newest one counts
     int press_ = 0;

@@ -36,6 +36,7 @@ public:
         Color = 7,
         MatchAppearance = 8,
         ChannelScope = 9,
+        PingPopup = 10,
         COUNT
     };
 

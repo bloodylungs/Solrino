@@ -3,11 +3,10 @@
 #include "providers/twitch/ChannelManagement.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/SolrinoGameKeys.hpp"
+#include "widgets/helper/KeyCaptureButton.hpp"
 
 #include <QCheckBox>
-#include <QEvent>
 #include <QHBoxLayout>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -34,12 +33,14 @@ GameKeysPage::GameKeysPage()
 
     auto *intro = new QLabel(
         "Give a game a key, and pressing it switches your stream's game on "
-        "Twitch. It always changes your own channel, whatever chat you're "
-        "looking at.\n\n"
-        "So a key can't go off while you type or play, it has to be two of "
-        "Ctrl, Alt and Shift with a letter, number or F key, like "
-        "Ctrl+Shift+1. F13 to F24 work on their own, which is handy for a "
-        "Stream Deck or a mouse with extra buttons.");
+        "Twitch.\n\n"
+        "In the chat of someone you mod for, it switches their game instead. "
+        "Twitch only lets editors do that directly, so otherwise it sends the "
+        "bot command from the game picker, like !game. While another app is in "
+        "front it's always your own stream.\n\n"
+        "Use any key you like: click \"Set a keybind\" and press it. Keys that "
+        "type something, like ; or 1, work in a chat while your message box is "
+        "empty. Once you've started a message, they type like normal.");
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
@@ -51,8 +52,9 @@ GameKeysPage::GameKeysPage()
         "Work everywhere, even while a game is in front",
         s->solrinoGameKeysEverywhere,
         "Off: the keys only work while Solrino is the window you're using.\n"
-        "On: they work in games and other apps too. Those apps won't get "
-        "these key combinations while Solrino is open."));
+        "On: they work in games and other apps too. Simple keys like ; or 1 "
+        "still type there, and switch your game as well. F13 to F24 and keys "
+        "with two of Ctrl, Alt and Shift only go to Solrino."));
 #endif
     layout->addWidget(this->createCheckBox(
         "Show a small note on screen when the game switches",
@@ -94,8 +96,8 @@ GameKeysPage::GameKeysPage()
         }
         const auto name = item->text();
         this->status_->setText(
-            QStringLiteral("Added %1. Click its key box and press the keys you "
-                           "want.")
+            QStringLiteral("Added %1. Click \"Set a keybind\" and press the "
+                           "key you want.")
                 .arg(name));
         this->search_->clear();
         SolrinoGameKeys::instance().add(id, name);
@@ -121,20 +123,6 @@ void GameKeysPage::hideEvent(QHideEvent *event)
 {
     SolrinoGameKeys::instance().setPaused(false);
     SettingsPage::hideEvent(event);
-}
-
-bool GameKeysPage::eventFilter(QObject *watched, QEvent *event)
-{
-    // The keys must not switch games while one is being chosen
-    if (event->type() == QEvent::FocusIn)
-    {
-        SolrinoGameKeys::instance().setPaused(true);
-    }
-    else if (event->type() == QEvent::FocusOut)
-    {
-        SolrinoGameKeys::instance().setPaused(false);
-    }
-    return SettingsPage::eventFilter(watched, event);
 }
 
 void GameKeysPage::rebuildGames()
@@ -167,38 +155,39 @@ void GameKeysPage::rebuildGames()
             line->addWidget(taken);
         }
 
-        auto *edit = new QKeySequenceEdit(game.key);
-        edit->setMaximumSequenceLength(1);
-        edit->setClearButtonEnabled(true);
-        edit->setFixedWidth(170);
-        edit->installEventFilter(this);
-        QObject::connect(
-            edit, &QKeySequenceEdit::keySequenceChanged, this,
-            [this, edit, id = game.id, old = game.key,
-             gameName = game.name](const QKeySequence &key) {
-                if (key == old)
-                {
-                    return;
-                }
-                const auto problem =
-                    SolrinoGameKeys::instance().setKey(id, key);
-                if (problem.isEmpty())
-                {
-                    this->status_->setText(
-                        key.isEmpty()
-                            ? QStringLiteral("%1 has no key now.").arg(gameName)
-                            : QStringLiteral("%1 switches to %2.")
-                                  .arg(key.toString(QKeySequence::NativeText),
-                                       gameName));
-                    return;
-                }
-                this->status_->setText(problem);
-                QTimer::singleShot(0, edit, [edit, old] {
-                    const QSignalBlocker blocker(edit);
-                    edit->setKeySequence(old);
-                });
-            });
-        line->addWidget(edit);
+        const bool hasKey = !game.key.isEmpty();
+        auto *set = new KeyCaptureButton(
+            hasKey ? SolrinoGameKeys::nameOf(game.key)
+                   : QStringLiteral("Set a keybind"));
+        set->setToolTip("Click, then press the key you want. Esc cancels.");
+        set->setMinimumWidth(150);
+        set->onWaiting = [](bool waiting) {
+            // The keys must not switch games while one is being chosen
+            SolrinoGameKeys::instance().setPaused(waiting);
+        };
+        set->onKey = [this, id = game.id, gameName = game.name](
+                         const QKeySequence &key, int native) {
+            auto &keys = SolrinoGameKeys::instance();
+            const auto problem = keys.setKey(id, key, native);
+            this->status_->setText(
+                problem.isEmpty()
+                    ? QStringLiteral("%1 switches to %2. %3")
+                          .arg(SolrinoGameKeys::nameOf(key), gameName,
+                               keys.adviceFor(key))
+                    : problem);
+        };
+        line->addWidget(set);
+        auto *clear = new QPushButton("Clear");
+        clear->setToolTip("Take the key off this game");
+        clear->setEnabled(hasKey);
+        QObject::connect(clear, &QPushButton::clicked, this,
+                         [this, id = game.id, gameName = game.name] {
+                             SolrinoGameKeys::instance().setKey(id, {}, 0);
+                             this->status_->setText(
+                                 QStringLiteral("%1 has no key now.")
+                                     .arg(gameName));
+                         });
+        line->addWidget(clear);
 
         auto *now = new QPushButton("Switch now");
         QObject::connect(now, &QPushButton::clicked, this, [id = game.id] {

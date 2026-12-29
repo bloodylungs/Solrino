@@ -1,3 +1,3 @@
-# Changes since v1.0.52
+# Changes since the last release
 
 Nothing yet.

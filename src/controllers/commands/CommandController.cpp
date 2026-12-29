@@ -791,32 +791,11 @@ CommandController::CommandController(const Paths &paths)
         return "";
     });
     this->registerCommand("/cheer", [](const QStringList &words, ChannelPtr channel) -> QString {
-        // "/cheer 100 nice play": Twitch only lets cheers be sent from its own
-        // site, so this gets it ready there
+        // "/cheer 100 nice play" fills in the window. It never spends by itself
         bool ok = false;
         const auto amount = words.value(1).toInt(&ok);
-        if (!ok || amount < 1 || amount > 1000000 || channel == nullptr ||
-            channel->getType() != Channel::Type::Twitch)
-        {
-            if (channel != nullptr)
-            {
-                channel->addSystemMessage(
-                    "Usage: /cheer <amount> [message]. Use it in a Twitch chat.");
-            }
-            return "";
-        }
-        const auto message = words.mid(2).join(' ').trimmed();
-        const auto text = QStringLiteral("Cheer%1%2").arg(
-            QString::number(amount),
-            message.isEmpty() ? QString() : u' ' + message);
-        crossPlatformCopy(text);
-        QDesktopServices::openUrl(QUrl(
-            QStringLiteral("https://www.twitch.tv/popout/%1/chat")
-                .arg(channel->getName())));
-        channel->addSystemMessage(
-            QStringLiteral("Your cheer is copied. Paste it into the Twitch chat "
-                           "that just opened and press Enter to send %1 bits.")
-                .arg(amount));
+        solrino::showCheer(channel, ok && amount > 0 ? amount : 100,
+                           words.mid(ok ? 2 : 1).join(' ').trimmed());
         return "";
     });
     this->registerCommand("/song", [](const QStringList &words, ChannelPtr channel) -> QString {
@@ -849,11 +828,6 @@ CommandController::CommandController(const Paths &paths)
             text += QStringLiteral(" - ") + extra;
         }
         channel->sendMessage(text);
-        return "";
-    });
-    this->registerCommand("/sharestreak",[](const QStringList &words, ChannelPtr channel) -> QString {
-        // "/sharestreak 10 in a row!" shares it with that message
-        solrino::shareWatchStreakIn(channel, words.mid(1).join(' '));
         return "";
     });
     this->registerCommand("/wrapped", [](const QStringList &words, ChannelPtr) -> QString {

@@ -28,6 +28,12 @@ public:
     };
 
     void initialize();
+    /// Asks for the list again now, for "Reload badges and paints"
+    void reload()
+    {
+        this->requestAttempts_ = 0;
+        this->requestBadges();
+    }
     std::optional<Badge> getBadge(const UserId &userID) const;
 
     pajlada::Signals::NoArgSignal badgesUpdated;

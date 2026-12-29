@@ -18,6 +18,7 @@
 
 class QButtonGroup;
 class QGridLayout;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -117,6 +118,14 @@ private:
     QWidget *buildLayoutTab();
     QWidget *buildSolrinoPaintTab();
     void chooseSolrinoPaint(const QString &paintId);
+    /// Shows the Solrino, 7TV or JilTV paint. The others stay as they are.
+    void showPaintFrom(const QString &service);
+    /// Saves what to show: a Solrino paint, SHOW_JILTV, or empty for 7TV
+    void saveShownPaint(const QString &shown, const QString &saving,
+                        const QString &saved);
+    /// The Solrino paint this account picked, also while another one shows
+    QString pickedSolrinoPaint() const;
+    void rememberSolrinoPaint(const QString &paintId);
     QWidget *buildSevenTVConnectionHeader(QWidget *parent, const QString &title,
                                           const QString &disconnectedText);
     void refreshStyle();
@@ -173,6 +182,9 @@ private:
     void releaseAutomaticPin();
     void updateSaveButtonState();
     void setBusy(bool busy);
+    bool changingMoltorino_ = false;
+    QWidget *buildPaintSwitch(QWidget *parent);
+    QComboBox *paintSwitch_ = nullptr;
     void setStatus(const QString &text, bool error = false);
     QString selectedSevenTVBadgeId() const;
     QString selectedSevenTVPaintId() const;

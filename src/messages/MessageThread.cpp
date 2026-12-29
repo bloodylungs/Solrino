@@ -41,6 +41,20 @@ void MessageThread::addToThread(const std::weak_ptr<const Message> &message)
     this->replies_.push_back(message);
 }
 
+void MessageThread::replaceInThread(
+    const std::shared_ptr<const Message> &old,
+    const std::shared_ptr<const Message> &replacement)
+{
+    for (auto &reply : this->replies_)
+    {
+        if (reply.lock() == old)
+        {
+            reply = replacement;
+            return;
+        }
+    }
+}
+
 size_t MessageThread::liveCount() const
 {
     size_t count = 0;

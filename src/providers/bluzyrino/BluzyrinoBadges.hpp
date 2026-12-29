@@ -22,6 +22,11 @@ class BluzyrinoBadges final : public QObject
 {
 public:
     void initialize();
+    /// Asks for the list again now, for "Reload badges and paints"
+    void reload()
+    {
+        this->requestBadges();
+    }
     std::vector<std::shared_ptr<const Emote>> getBadges(
         const UserId &userID) const;
 

@@ -145,7 +145,10 @@ bool Window::event(QEvent *event)
     switch (event->type())
     {
         case QEvent::WindowActivate: {
-            getApp()->getWindows()->selectedWindow_ = this;
+            if (!isAppAboutToQuit())
+            {
+                getApp()->getWindows()->selectedWindow_ = this;
+            }
             if (auto *page = this->notebook_->getSelectedPage())
             {
                 auto *split = page->getSelectedSplit();
@@ -240,9 +243,16 @@ void Window::closeEvent(QCloseEvent *event)
                     this->notebook_->getPageAt(i)));
             }
         }
-        QRect rect = this->getBounds();
-        QSize newSize(rect.width(), rect.height());
-        getSettings()->lastPopupSize.setValue(newSize);
+        if (app->getWindows()->isWatchingWindow(this))
+        {
+            app->getWindows()->rememberWatchingWindowPlace();
+        }
+        else
+        {
+            QRect rect = this->getBounds();
+            QSize newSize(rect.width(), rect.height());
+            getSettings()->lastPopupSize.setValue(newSize);
+        }
     }
 
     app->getWindows()->selectedWindow_ = nullptr;

@@ -1,6 +1,6 @@
 #pragma once
 
-class QString;
+#include <QStringList>
 
 namespace chatterino {
 
@@ -8,12 +8,22 @@ namespace chatterino {
 ///
 /// Only runs when newSettingsDir has no settings.json yet, and never changes
 /// the old profile. Everything comes across, including logins, so features that
-/// need an account keep working. The theme is left out, so Solrino's own
-/// default applies.
+/// need an account keep working. So do themes people made or added. If they used
+/// one of those it stays on, otherwise Solrino's own default applies.
 ///
 /// Returns true if anything was imported.
 bool importOldProfileOnce(const QString &oldSettingsDir,
                           const QString &newSettingsDir);
+
+/// Copies the themes someone made or added in another app, with their
+/// backgrounds. Never replaces a theme that's there already.
+///
+/// Returns the file names of the copied themes.
+QStringList importThemes(const QString &oldThemesDir,
+                         const QString &newThemesDir);
+
+/// The theme folders of other chat apps on this PC that have themes in them
+QStringList otherThemeFolders(const QString &ownRootDir);
 
 /// Setup asks whether to import from another fork, and leaves the answer in
 /// this file beside the profile: the fork's folder, or nothing for a fresh start.

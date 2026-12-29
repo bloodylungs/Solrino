@@ -175,6 +175,8 @@ inline const std::map<HotkeyCategory, ActionDefinitionMap> actionNames{
          {"openViewerList", ActionDefinition{"Open chatter list"}},
          {"pickFilters", ActionDefinition{"Pick filters"}},
          {"reconnect", ActionDefinition{"Reconnect to chat"}},
+         {"reloadBadgesAndPaints",
+          ActionDefinition{"Reload badges and paints"}},
          {"reloadEmotes",
           ActionDefinition{
               .displayName = "Reload emotes",

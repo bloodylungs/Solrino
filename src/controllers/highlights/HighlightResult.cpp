@@ -4,6 +4,10 @@
 
 #include "controllers/highlights/HighlightResult.hpp"
 
+#include "singletons/Settings.hpp"
+
+#include <algorithm>
+
 namespace chatterino {
 
 QString highlightMatchStyleName(HighlightMatchStyle style)
@@ -22,6 +26,35 @@ QString highlightMatchStyleName(HighlightMatchStyle style)
             return QStringLiteral("Underline");
     }
     return QStringLiteral("Outline");
+}
+
+bool pingPopupOn(const QString &highlight)
+{
+    const QStringList choices = getSettings()->solrinoPingChoices.getValue();
+    for (const auto &choice : choices)
+    {
+        if (QStringView(choice).sliced(std::min<qsizetype>(1, choice.size())) ==
+            highlight)
+        {
+            return choice.startsWith(u'1');
+        }
+    }
+    return !highlight.startsWith(u'@') || highlight == QLatin1String(PING_SELF);
+}
+
+void setPingPopup(const QString &highlight, bool on)
+{
+    if (pingPopupOn(highlight) == on)
+    {
+        return;
+    }
+    QStringList choices = getSettings()->solrinoPingChoices.getValue();
+    choices.removeIf([&highlight](const QString &choice) {
+        return QStringView(choice).sliced(
+                   std::min<qsizetype>(1, choice.size())) == highlight;
+    });
+    choices.append((on ? u'1' : u'0') + highlight);
+    getSettings()->solrinoPingChoices = choices;
 }
 
 QString highlightMatchAppearanceName(HighlightMatchStyle style, bool hasPaint)

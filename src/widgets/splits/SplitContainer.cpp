@@ -947,6 +947,7 @@ NodeDescriptor SplitContainer::buildDescriptorRecursively(
         if (const auto *multi = dynamic_cast<const MultiChannel *>(
                 currentNode->split_->getChannel().get()))
         {
+            result.mcEverything = multi->isEverything();
             result.children.reserve(multi->channels().size());
             for (const auto &child : multi->channels())
             {

@@ -1,6 +1,7 @@
 #include "singletons/SolrinoGameKeys.hpp"
 
 #include "Application.hpp"
+#include "common/QLogging.hpp"
 #include "common/Channel.hpp"
 #include "controllers/accounts/AccountController.hpp"
 #include "controllers/hotkeys/HotkeyController.hpp"
@@ -10,13 +11,20 @@
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/WindowManager.hpp"
+#include "widgets/helper/ResizingTextEdit.hpp"
+#include "widgets/Notebook.hpp"
+#include "widgets/splits/SolrinoQuickGames.hpp"
+#include "widgets/splits/Split.hpp"
+#include "widgets/splits/SplitContainer.hpp"
 #include "widgets/Window.hpp"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QScreen>
 #include <QShortcut>
@@ -68,60 +76,101 @@ void showNote(const QString &text)
     QTimer::singleShot(2500, note.data(), &QWidget::close);
 }
 
-#ifdef Q_OS_WIN
-struct NativeKey {
-    UINT modifiers = 0;
-    UINT key = 0;
-};
-
-std::optional<NativeKey> toNative(const QKeySequence &sequence)
+/// The number Windows knows a key by, for keys saved without one
+int nativeOf(const QKeySequence &sequence)
 {
-    const auto combination = sequence[0];
-    const auto key = combination.key();
-    const auto modifiers = combination.keyboardModifiers();
-    NativeKey native;
-    // Holding the key down counts once
-    native.modifiers = MOD_NOREPEAT;
-    if (modifiers.testFlag(Qt::ControlModifier))
+#ifdef Q_OS_WIN
+    if (sequence.isEmpty())
     {
-        native.modifiers |= MOD_CONTROL;
+        return 0;
     }
-    if (modifiers.testFlag(Qt::AltModifier))
-    {
-        native.modifiers |= MOD_ALT;
-    }
-    if (modifiers.testFlag(Qt::ShiftModifier))
-    {
-        native.modifiers |= MOD_SHIFT;
-    }
-
+    const auto key = sequence[0].key();
     if (key >= Qt::Key_F1 && key <= Qt::Key_F24)
     {
-        native.key = VK_F1 + UINT(key - Qt::Key_F1);
+        return VK_F1 + int(key - Qt::Key_F1);
     }
-    else if (key >= Qt::Key_0 && key <= Qt::Key_9)
+    if ((key >= Qt::Key_0 && key <= Qt::Key_9) ||
+        (key >= Qt::Key_A && key <= Qt::Key_Z))
     {
-        native.key = modifiers.testFlag(Qt::KeypadModifier)
-                         ? VK_NUMPAD0 + UINT(key - Qt::Key_0)
-                         : UINT(key);
+        return int(key);
     }
-    else if (key >= Qt::Key_A && key <= Qt::Key_Z)
-    {
-        native.key = UINT(key);
-    }
-    else
-    {
-        return std::nullopt;
-    }
-    return native;
-}
+#else
+    (void)sequence;
 #endif
+    return 0;
+}
 
-bool isUsableKey(Qt::Key key)
+bool isFunctionKey(Qt::Key key)
 {
-    return (key >= Qt::Key_F1 && key <= Qt::Key_F24) ||
-           (key >= Qt::Key_0 && key <= Qt::Key_9) ||
-           (key >= Qt::Key_A && key <= Qt::Key_Z);
+    return key >= Qt::Key_F1 && key <= Qt::Key_F24;
+}
+
+/// Whether nothing else is likely to need this key, so Solrino can have it to
+/// itself. Anything else would stop typing in every app.
+bool canBeOurs(const QKeySequence &sequence)
+{
+    const auto key = sequence[0].key();
+    const auto modifiers = sequence[0].keyboardModifiers();
+    const bool ctrl = modifiers.testFlag(Qt::ControlModifier);
+    const bool alt = modifiers.testFlag(Qt::AltModifier);
+    const bool shift = modifiers.testFlag(Qt::ShiftModifier);
+    if (key >= Qt::Key_F13 && key <= Qt::Key_F24)
+    {
+        return true;
+    }
+    if (int(ctrl) + int(alt) + int(shift) < 2)
+    {
+        return false;
+    }
+    // Ctrl+Alt types symbols on some keyboards
+    return shift || isFunctionKey(key);
+}
+
+/// Whether something is being written in Solrino. The chat box has the cursor
+/// nearly all the time, so that only counts once there's something in it.
+bool isTypingInSolrino()
+{
+    const auto *focused = QApplication::focusWidget();
+    if (focused == nullptr ||
+        !focused->testAttribute(Qt::WA_InputMethodEnabled))
+    {
+        return false;
+    }
+    if (const auto *chat = dynamic_cast<const ResizingTextEdit *>(focused))
+    {
+        return !chat->toPlainText().isEmpty();
+    }
+    return true;
+}
+
+/// The chat being used right now, if it's someone else's and you're a mod
+/// there. Nothing while another app is in front, so a key pressed in a game
+/// can't change somebody else's stream.
+std::shared_ptr<TwitchChannel> moddedChatInFront()
+{
+    if (QGuiApplication::applicationState() != Qt::ApplicationActive)
+    {
+        return nullptr;
+    }
+    auto *window = dynamic_cast<Window *>(QApplication::activeWindow());
+    if (window == nullptr)
+    {
+        return nullptr;
+    }
+    const auto *page = window->getNotebook().getSelectedPage();
+    const auto *split = page == nullptr ? nullptr : page->getSelectedSplit();
+    if (split == nullptr)
+    {
+        return nullptr;
+    }
+    auto channel =
+        std::dynamic_pointer_cast<TwitchChannel>(split->getSelectedChannel());
+    if (channel == nullptr || channel->isEmpty() || channel->isBroadcaster() ||
+        !channel->hasModRights())
+    {
+        return nullptr;
+    }
+    return channel;
 }
 
 }  // namespace
@@ -136,9 +185,11 @@ void SolrinoGameKeys::start()
 {
     this->load();
     qApp->installNativeEventFilter(this);
+    qApp->installEventFilter(this);
     QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
         this->releaseKeys();
         qApp->removeNativeEventFilter(this);
+        qApp->removeEventFilter(this);
     });
     getSettings()->solrinoGameKeysOn.connect(
         [this](bool, auto) {
@@ -152,6 +203,11 @@ void SolrinoGameKeys::start()
             this->changed.invoke();
         },
         this->connections_, false);
+    this->watchTimer_.setInterval(20);
+    this->watchTimer_.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&this->watchTimer_, &QTimer::timeout, this, [this] {
+        this->checkWatched();
+    });
     // The windows have to be there first
     QTimer::singleShot(0, this, [this] {
         this->applyKeys();
@@ -172,7 +228,7 @@ void SolrinoGameKeys::add(const QString &id, const QString &name)
     {
         return;
     }
-    this->games_.push_back({id, name, {}});
+    this->games_.push_back({id, name, {}, 0});
     this->save();
     this->changed.invoke();
 }
@@ -187,7 +243,8 @@ void SolrinoGameKeys::remove(const QString &id)
     this->changed.invoke();
 }
 
-QString SolrinoGameKeys::setKey(const QString &id, const QKeySequence &key)
+QString SolrinoGameKeys::setKey(const QString &id, const QKeySequence &key,
+                                int native)
 {
     if (!key.isEmpty())
     {
@@ -201,6 +258,7 @@ QString SolrinoGameKeys::setKey(const QString &id, const QKeySequence &key)
         if (game.id == id)
         {
             game.key = key;
+            game.native = native != 0 ? native : nativeOf(key);
         }
     }
     this->save();
@@ -212,36 +270,13 @@ QString SolrinoGameKeys::setKey(const QString &id, const QKeySequence &key)
 QString SolrinoGameKeys::problemWith(const QKeySequence &key,
                                      const QString &gameId) const
 {
-    if (key.count() != 1 || !isUsableKey(key[0].key()))
+    if (key.count() != 1)
     {
-        return QStringLiteral("Use a letter, a number or an F key.");
+        return QStringLiteral("That key can't be used.");
     }
-    const auto modifiers = key[0].keyboardModifiers();
-    if (modifiers.testFlag(Qt::MetaModifier))
+    if (key[0].keyboardModifiers().testFlag(Qt::MetaModifier))
     {
         return QStringLiteral("The Windows key is used by Windows itself.");
-    }
-    const bool extraKey =
-        key[0].key() >= Qt::Key_F13 && key[0].key() <= Qt::Key_F24;
-    const bool ctrl = modifiers.testFlag(Qt::ControlModifier);
-    const bool alt = modifiers.testFlag(Qt::AltModifier);
-    const bool shift = modifiers.testFlag(Qt::ShiftModifier);
-    if (!extraKey)
-    {
-        if (int(ctrl) + int(alt) + int(shift) < 2)
-        {
-            return QStringLiteral(
-                "Hold two of Ctrl, Alt and Shift too, so it can't go off while "
-                "you type or play.");
-        }
-        const bool functionKey =
-            key[0].key() >= Qt::Key_F1 && key[0].key() <= Qt::Key_F12;
-        if (ctrl && alt && !shift && !functionKey)
-        {
-            return QStringLiteral("Ctrl+Alt with a letter or number types "
-                                  "symbols on some keyboards. Add Shift, or "
-                                  "use an F key.");
-        }
     }
     for (const auto &game : this->games_)
     {
@@ -250,13 +285,45 @@ QString SolrinoGameKeys::problemWith(const QKeySequence &key,
             return QStringLiteral("%1 already uses that key.").arg(game.name);
         }
     }
+    return {};
+}
+
+QString SolrinoGameKeys::adviceFor(const QKeySequence &key) const
+{
+    if (key.isEmpty())
+    {
+        return {};
+    }
+    QStringList advice;
     if (const auto name = getApp()->getHotkeys()->nameOfHotkeyWith(key);
         !name.isEmpty())
     {
-        return QStringLiteral("Solrino already uses that key for \"%1\".")
-            .arg(name);
+        advice.append(QStringLiteral("Solrino used this key for \"%1\". Now "
+                                     "it switches your game instead.")
+                          .arg(name));
     }
-    return {};
+    const auto modifiers = key[0].keyboardModifiers();
+    const bool types = !isFunctionKey(key[0].key()) &&
+                       !modifiers.testFlag(Qt::ControlModifier) &&
+                       !modifiers.testFlag(Qt::AltModifier);
+    if (types)
+    {
+        advice.append(QStringLiteral(
+            "In a chat it works while your message box is empty."));
+        advice.append(
+            getSettings()->solrinoGameKeysEverywhere
+                ? QStringLiteral(
+                      "Typing it in another app switches your game too.")
+                : QStringLiteral("To use it while you're in a game, turn on "
+                                 "\"Work everywhere\"."));
+    }
+    return advice.join(u' ');
+}
+
+QString SolrinoGameKeys::nameOf(const QKeySequence &key)
+{
+    const auto name = key.toString(QKeySequence::NativeText);
+    return name.trimmed().isEmpty() ? QStringLiteral("This key") : name;
 }
 
 void SolrinoGameKeys::load()
@@ -272,7 +339,12 @@ void SolrinoGameKeys::load()
         Game game{
             json["id"].toString(), json["name"].toString(),
             QKeySequence::fromString(json["key"].toString(),
-                                     QKeySequence::PortableText)};
+                                     QKeySequence::PortableText),
+            json["native"].toInt()};
+        if (game.native <= 0 || game.native > 254)
+        {
+            game.native = nativeOf(game.key);
+        }
         if (!game.id.isEmpty() && !game.name.isEmpty() &&
             this->games_.size() < MAX_GAMES)
         {
@@ -290,6 +362,7 @@ void SolrinoGameKeys::save()
             {"id", game.id},
             {"name", game.name},
             {"key", game.key.toString(QKeySequence::PortableText)},
+            {"native", game.native},
         });
     }
     getSettings()->solrinoGameKeys = QString::fromUtf8(
@@ -317,6 +390,8 @@ void SolrinoGameKeys::releaseKeys()
         delete shortcut.data();
     }
     this->shortcuts_.clear();
+    this->watched_.clear();
+    this->watchTimer_.stop();
 #ifdef Q_OS_WIN
     for (int i = 0; i < int(this->registered_.size()); ++i)
     {
@@ -343,13 +418,32 @@ void SolrinoGameKeys::applyKeys()
             continue;
         }
 #ifdef Q_OS_WIN
+        const auto modifiers = game.key[0].keyboardModifiers();
+        if (!canBeOurs(game.key) && game.native != 0)
+        {
+            this->watched_.push_back(
+                {game.id, game.native,
+                 modifiers & (Qt::ControlModifier | Qt::AltModifier |
+                              Qt::ShiftModifier)});
+            // In Solrino itself eventFilter sees them
+            if (getSettings()->solrinoGameKeysEverywhere)
+            {
+                this->watchTimer_.start();
+            }
+            continue;
+        }
         if (getSettings()->solrinoGameKeysEverywhere)
         {
-            const auto native = toNative(game.key);
-            if (native && ::RegisterHotKey(
-                              nullptr,
-                              FIRST_HOTKEY_ID + int(this->registered_.size()),
-                              native->modifiers, native->key))
+            // Holding the key down counts once
+            UINT with = MOD_NOREPEAT;
+            with |= modifiers.testFlag(Qt::ControlModifier) ? MOD_CONTROL : 0;
+            with |= modifiers.testFlag(Qt::AltModifier) ? MOD_ALT : 0;
+            with |= modifiers.testFlag(Qt::ShiftModifier) ? MOD_SHIFT : 0;
+            if (game.native != 0 &&
+                ::RegisterHotKey(nullptr,
+                                 FIRST_HOTKEY_ID +
+                                     int(this->registered_.size()),
+                                 with, UINT(game.native)))
             {
                 this->registered_.append(game.id);
                 continue;
@@ -364,10 +458,114 @@ void SolrinoGameKeys::applyKeys()
         shortcut->setAutoRepeat(false);
         QObject::connect(shortcut, &QShortcut::activated, this,
                          [this, id = game.id] {
-                             this->switchTo(id);
+                             this->pressed(id);
                          });
         this->shortcuts_.emplace_back(shortcut);
     }
+}
+
+void SolrinoGameKeys::checkWatched()
+{
+#ifdef Q_OS_WIN
+    const auto isDown = [](int key) {
+        return (::GetAsyncKeyState(key) & 0x8000) != 0;
+    };
+    Qt::KeyboardModifiers held;
+    held.setFlag(Qt::ControlModifier, isDown(VK_CONTROL));
+    held.setFlag(Qt::AltModifier, isDown(VK_MENU));
+    held.setFlag(Qt::ShiftModifier, isDown(VK_SHIFT));
+    const bool windows = isDown(VK_LWIN) || isDown(VK_RWIN);
+    const bool here =
+        QGuiApplication::applicationState() == Qt::ApplicationActive;
+
+    QString pressed;
+    for (auto &key : this->watched_)
+    {
+        const auto state = ::GetAsyncKeyState(key.native);
+        const bool down = (state & 0x8000) != 0;
+        // The last bit is for a press so short that it's over already
+        const bool started = !key.down && (down || (state & 1) != 0);
+        // Starts as down, so the press that chose the key doesn't count
+        key.down = down;
+        if (started && !windows && !here && held == key.modifiers)
+        {
+            pressed = key.gameId;
+        }
+    }
+    // Last: switching can change the list
+    if (!pressed.isEmpty())
+    {
+        this->switchTo(pressed);
+    }
+#endif
+}
+
+bool SolrinoGameKeys::eventFilter(QObject *object, QEvent *event)
+{
+    // ShortcutOverride comes before every key press, and before Solrino's own
+    // shortcuts
+    const auto type = event->type();
+    if (type != QEvent::ShortcutOverride && type != QEvent::KeyPress &&
+        type != QEvent::KeyRelease)
+    {
+        return QObject::eventFilter(object, event);
+    }
+    const auto *key = static_cast<QKeyEvent *>(event);
+    const int native = int(key->nativeVirtualKey());
+    if (type == QEvent::KeyRelease)
+    {
+        if (native == this->heldHere_ && !key->isAutoRepeat())
+        {
+            this->heldHere_ = 0;
+        }
+        return false;
+    }
+    if (native == 0 || this->watched_.empty())
+    {
+        return false;
+    }
+    if (type == QEvent::ShortcutOverride && !key->isAutoRepeat())
+    {
+        // A new press, also when another window got the last release
+        this->heldHere_ = 0;
+    }
+    if (native == this->heldHere_)
+    {
+        // Counted already: the rest of this press mustn't type anything
+        event->accept();
+        return true;
+    }
+    if (key->isAutoRepeat())
+    {
+        return false;
+    }
+
+    const auto held = key->modifiers() &
+                      (Qt::ControlModifier | Qt::AltModifier |
+                       Qt::ShiftModifier | Qt::MetaModifier);
+    const auto found =
+        std::ranges::find_if(this->watched_, [&](const auto &watched) {
+            return watched.native == native && watched.modifiers == held;
+        });
+    if (found == this->watched_.end())
+    {
+        return false;
+    }
+#ifdef Q_OS_WIN
+    const bool types = !(native >= VK_F1 && native <= VK_F24) &&
+                       (held == Qt::NoModifier || held == Qt::ShiftModifier);
+#else
+    const bool types = true;
+#endif
+    if (types && isTypingInSolrino())
+    {
+        return false;
+    }
+    this->heldHere_ = native;
+    event->accept();
+    const auto gameId = found->gameId;
+    this->pressed(gameId);
+    return true;
 }
 
 bool SolrinoGameKeys::nativeEventFilter(const QByteArray & /*eventType*/,
@@ -384,7 +582,7 @@ bool SolrinoGameKeys::nativeEventFilter(const QByteArray & /*eventType*/,
     {
         return false;
     }
-    this->switchTo(this->registered_.at(at));
+    this->pressed(this->registered_.at(at));
     return true;
 #else
     (void)message;
@@ -394,11 +592,85 @@ bool SolrinoGameKeys::nativeEventFilter(const QByteArray & /*eventType*/,
 
 void SolrinoGameKeys::report(const QString &text)
 {
+    qCDebug(chatterinoApp) << "Game keys:" << text;
     this->switched.invoke(text);
     if (getSettings()->solrinoGameKeysNote)
     {
         showNote(text);
     }
+}
+
+void SolrinoGameKeys::pressed(const QString &id)
+{
+    const auto found = std::ranges::find(this->games_, id, &Game::id);
+    if (found == this->games_.end())
+    {
+        return;
+    }
+    if (const auto channel = moddedChatInFront())
+    {
+        this->switchIn(channel, *found);
+        return;
+    }
+    this->switchTo(id);
+}
+
+void SolrinoGameKeys::switchIn(const std::shared_ptr<TwitchChannel> &channel,
+                               const Game &game)
+{
+    const int press = ++this->press_;
+    const ChannelManagementCategory category{
+        .id = game.id, .name = game.name, .displayName = game.name};
+    const auto account = getApp()->getAccounts()->twitch.getCurrent();
+
+    // Twitch only lets the streamer and their editors change the game. Other
+    // mods ask the channel's bot, the same way as the game picker.
+    ChannelManagement::verifyAccess(
+        channel, false,
+        [this, press, channel, category](ChannelManagementAccess) {
+            if (press != this->press_)
+            {
+                return;
+            }
+            ChannelManagement::updateCategory(
+                channel, category,
+                [this, press, channel, name = category.name] {
+                    solrino::noteGameUsed(name, channel->getName());
+                    if (press == this->press_)
+                    {
+                        this->report(QStringLiteral("Switched %1's game to %2.")
+                                         .arg(channel->getName(), name));
+                    }
+                },
+                [this, press, channel](const QString &error) {
+                    if (press == this->press_)
+                    {
+                        this->report(
+                            QStringLiteral("Couldn't switch %1's game: %2")
+                                .arg(channel->getName(), error));
+                    }
+                });
+        },
+        [this, press, channel, category, account](const QString &) {
+            // Not after another press, or from another account
+            if (press != this->press_ ||
+                account != getApp()->getAccounts()->twitch.getCurrent())
+            {
+                return;
+            }
+            const auto message = ChannelManagement::gameCommandMessage(
+                category.name, solrino::gameCommand(channel->getName()));
+            if (message.isEmpty() || !channel->canSendMessage())
+            {
+                this->report(QStringLiteral("Couldn't switch %1's game.")
+                                 .arg(channel->getName()));
+                return;
+            }
+            channel->sendMessage(message);
+            solrino::noteGameUsed(category.name, channel->getName());
+            this->report(QStringLiteral("Asked %1's bot: %2")
+                             .arg(channel->getName(), message));
+        });
 }
 
 void SolrinoGameKeys::switchTo(const QString &id)

@@ -23,6 +23,8 @@ public:
     /// Loads every 7TV badge once, so a badge can be shown the moment 7TV
     /// says someone has it, without waiting for another download
     void prefetchCatalog();
+    /// Loads the badges again, also ones that failed before
+    void reload();
 
     /// Adds these users' 7TV badges to messages they already sent, instead
     /// of only showing them from their next message on

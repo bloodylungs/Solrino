@@ -36,6 +36,7 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <Qt>
+#include <QThreadPool>
 #include <QtConcurrent>
 
 #include <csignal>
@@ -455,8 +456,8 @@ void runGui(QApplication &a, const Modes &modes, const Paths &paths,
 
         getSettings()->requestSave();
         getSettings()->disableSave();
-
-        app->stop();
+        // app->stop() comes after app.run(): Qt sends aboutToQuit before the
+        // event loop ends, so windows and timers can still get events here
     });
 
     Application app(settings, paths, args, updates);
@@ -511,7 +512,17 @@ void runGui(QApplication &a, const Modes &modes, const Paths &paths,
     });
     app.run();
 
+    QThreadPool::globalInstance()->waitForDone();
+    app.stop();
+
     chatterino::NetworkManager::deinit();
+
+    // Pictures still being decoded need the QApplication, and it's gone soon
+    QThreadPool::globalInstance()->waitForDone();
+    // Chat connections are deleted with deleteLater. Without this they'd only be
+    // deleted when the process ends, and closing one that's still looking up
+    // Twitch's address crashes by then.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
 #ifdef USEWINSDK
 

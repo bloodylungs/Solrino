@@ -2263,6 +2263,7 @@ void VanityDialog::buildUi()
     this->preview_->setToolTip(QStringLiteral("Your current preview"));
     previewLayout->addWidget(this->preview_);
     this->mainLayout_->addWidget(this->previewFrame_);
+    this->mainLayout_->addWidget(this->buildPaintSwitch(container));
 
     this->tabs_ = new QTabWidget(container);
     this->tabs_->setObjectName(QStringLiteral("VanityTabs"));
@@ -2504,7 +2505,103 @@ QWidget *VanityDialog::buildSolrinoPaintTab()
     return this->solrinoPaintPage_;
 }
 
+QWidget *VanityDialog::buildPaintSwitch(QWidget *parent)
+{
+    auto *row = new QWidget(parent);
+    auto *layout = new QHBoxLayout(row);
+    layout->setContentsMargins(7, 2, 7, 2);
+    auto *label = new QLabel(QStringLiteral("Show my"), row);
+    label->setObjectName(QStringLiteral("VanityHint"));
+    layout->addWidget(label);
+    this->paintSwitch_ = new QComboBox(row);
+    this->paintSwitch_->addItem(QStringLiteral("Solrino paint"),
+                                QStringLiteral("solrino"));
+    this->paintSwitch_->addItem(QStringLiteral("7TV paint"),
+                                QStringLiteral("7tv"));
+    this->paintSwitch_->addItem(QStringLiteral("JilTV paint"),
+                                QStringLiteral("jiltv"));
+    this->paintSwitch_->setToolTip(QStringLiteral(
+        "Which of your paints people on Solrino see. The others stay picked, "
+        "so you can switch back any time."));
+    layout->addWidget(this->paintSwitch_);
+    layout->addStretch(1);
+    QObject::connect(this->paintSwitch_, &QComboBox::activated, this, [this] {
+        this->showPaintFrom(this->paintSwitch_->currentData().toString());
+    });
+    return row;
+}
+
+QString VanityDialog::pickedSolrinoPaint() const
+{
+    const auto paint =
+        SolrinoPaints::instance().pickedPaint(this->accountLogin_);
+    return paint != nullptr && paint->style().canBeWornBy(this->accountUserId_)
+               ? paint->style().id
+               : QString();
+}
+
+void VanityDialog::rememberSolrinoPaint(const QString &paintId)
+{
+    SolrinoPaints::instance().setPickedPaint(this->accountLogin_, paintId);
+}
+
+void VanityDialog::showPaintFrom(const QString &service)
+{
+    const auto picked = this->pickedSolrinoPaint();
+    if (service == QStringLiteral("solrino"))
+    {
+        if (picked.isEmpty())
+        {
+            // They never had one: show them the paints
+            this->tabs_->setCurrentWidget(this->solrinoPaintPage_);
+            this->refreshPreview();
+            return;
+        }
+        this->chooseSolrinoPaint(picked);
+        return;
+    }
+
+    if (!picked.isEmpty())
+    {
+        this->rememberSolrinoPaint(picked);
+    }
+    const bool jiltv = service == QStringLiteral("jiltv");
+    auto saved = QStringLiteral("Showing your %1 paint.")
+                     .arg(jiltv ? QStringLiteral("JilTV")
+                                : QStringLiteral("7TV"));
+    if (const auto paint = SolrinoPaints::instance().byId(picked))
+    {
+        saved += QStringLiteral(" %1 stays picked for when you switch back.")
+                     .arg(paint->style().name);
+    }
+    this->saveShownPaint(jiltv ? QString(SolrinoPaints::SHOW_JILTV) : QString(),
+                         saved, saved);
+}
+
 void VanityDialog::chooseSolrinoPaint(const QString &paintId)
+{
+    const auto paint = SolrinoPaints::instance().byId(paintId);
+    if (paint != nullptr)
+    {
+        this->rememberSolrinoPaint(paint->style().id);
+        this->saveShownPaint(
+            paint->style().id,
+            QStringLiteral("Wearing %1. Saving...").arg(paint->style().name),
+            QStringLiteral("Wearing %1. Everyone on Solrino can see it.")
+                .arg(paint->style().name));
+        return;
+    }
+
+    // "No paint": really take it off, but keep showing JilTV if that's on
+    this->rememberSolrinoPaint({});
+    const auto shown = SolrinoPaints::instance().ownPaint(this->accountLogin_);
+    this->saveShownPaint(shown == SolrinoPaints::SHOW_JILTV ? shown : QString(),
+                         QStringLiteral("Paint removed. Saving..."),
+                         QStringLiteral("Paint removed for everyone."));
+}
+
+void VanityDialog::saveShownPaint(const QString &shown, const QString &saving,
+                                  const QString &saved)
 {
     if (this->accountLogin_.isEmpty())
     {
@@ -2512,41 +2609,27 @@ void VanityDialog::chooseSolrinoPaint(const QString &paintId)
             QStringLiteral("Log in to Twitch to wear a paint."), true);
         return;
     }
-
-    const auto paint = SolrinoPaints::instance().byId(paintId);
     const auto account = getApp()->getAccounts()->twitch.getCurrent();
-    this->solrinoPaintPage_->setStatus(
-        paint ? QStringLiteral("Wearing %1. Saving...")
-                    .arg(paint->style().name)
-              : QStringLiteral("Paint removed. Saving..."));
+    this->solrinoPaintPage_->setStatus(saving);
     QPointer<SolrinoPaintGallery> gallery = this->solrinoPaintPage_;
     SolrinoPaints::instance().setOwnPaint(
         this->accountLogin_, this->accountUserId_,
-        account ? account->getOAuthToken() : QString(), paintId, this,
-        [gallery, name = paint ? paint->style().name : QString()](
-            bool confirmed) {
-            if (!gallery)
-            {
-                return;
-            }
-            if (confirmed)
+        account ? account->getOAuthToken() : QString(), shown, this,
+        [gallery, saved](bool confirmed) {
+            if (gallery)
             {
                 gallery->setStatus(
-                    name.isEmpty()
-                        ? QStringLiteral("Paint removed for everyone.")
-                        : QStringLiteral("Wearing %1. Everyone on Solrino "
-                                         "can see it.")
-                              .arg(name));
-            }
-            else
-            {
-                gallery->setStatus(
-                    QStringLiteral("Saved on this device. Others will see it "
-                                   "once it syncs online."));
+                    confirmed ? saved
+                              : QStringLiteral(
+                                    "Saved on this device. Others will see it "
+                                    "once it syncs online."));
             }
         });
     this->refreshPreview();
     getApp()->getWindows()->invalidateChannelViewBuffers();
+    // Open user cards list the paints too
+    getApp()->getSeventvPaints()->paintChanged.invoke(this->accountLogin_,
+                                                      false);
 }
 
 QWidget *VanityDialog::buildSevenTVPaintTab()
@@ -2846,12 +2929,14 @@ QWidget *VanityDialog::buildMoltorinoOriginalTab()
 
     this->moltorinoOriginalGrid_ =
         new VanityChoiceGrid(VanityChoiceKind::Badge, 5, page);
-    // Moltorino's badges are only shown here: which one is worn is chosen on
-    // Moltorino, so a click just says so and keeps the worn one lit
+    // Worn through Moltorino, so everyone who sees Moltorino badges sees it.
+    // Clicking the worn one takes it off.
     this->moltorinoOriginalGrid_->selectionChanged =
         [this](const VanityChoice &choice) {
-            // Runs inside the tile's own click, so the tiles must stay as they
-            // are: only the highlight moves back to the badge that's worn
+            if (this->accountUserId_.isEmpty() || this->changingMoltorino_)
+            {
+                return;
+            }
             const auto name = choice.name;
             QString worn;
             for (const auto &badge :
@@ -2861,14 +2946,31 @@ QWidget *VanityDialog::buildMoltorinoOriginalTab()
                 if (badge.active)
                 {
                     worn = badge.id;
-                    break;
                 }
             }
-            this->moltorinoOriginalGrid_->setSelected(worn);
-            this->setStatus(
-                QStringLiteral("%1 is a Moltorino badge. Change which one you "
-                               "wear in Moltorino.")
-                    .arg(name));
+            const auto wanted = choice.key == worn ? QString() : choice.key;
+            this->changingMoltorino_ = true;
+            this->setStatus(QStringLiteral("Asking Moltorino..."));
+            MoltorinoOriginalBadges::instance().wear(
+                this->accountUserId_, wanted,
+                [self = QPointer(this), name, wanted](const QString &error) {
+                    if (self == nullptr)
+                    {
+                        return;
+                    }
+                    self->changingMoltorino_ = false;
+                    self->populateMoltorinoOriginalChoices();
+                    self->refreshPreview();
+                    self->setStatus(
+                        !error.isEmpty()
+                            ? QStringLiteral("Moltorino didn't change your "
+                                             "badge: ") +
+                                  error
+                        : wanted.isEmpty()
+                            ? QStringLiteral("You don't wear a Moltorino "
+                                             "badge now.")
+                            : QStringLiteral("You wear %1 now.").arg(name));
+                });
         };
     addGallerySearch(layout, this->moltorinoOriginalGrid_,
                      QStringLiteral("Search Moltorino badges"), page,
@@ -2933,8 +3035,9 @@ void VanityDialog::populateMoltorinoOriginalChoices()
     this->moltorinoOriginalHint_->setText(
         owned.empty()
             ? QStringLiteral("You don't have any Moltorino badges.")
-            : QStringLiteral("Your Moltorino badges. The lit one shows in chat "
-                             "next to your Solrino badge."));
+            : QStringLiteral("Your Moltorino badges. Click one to wear it next "
+                             "to your Solrino badge, or the lit one to take it "
+                             "off. This changes it right away."));
 }
 
 void VanityDialog::chooseMoltorinoBadge(const QString &key, const QString &name,
@@ -5756,12 +5859,22 @@ void VanityDialog::refreshPreview()
     // A Solrino paint is worn over a 7TV one, so the preview shows it first
     const auto solrinoPaint =
         SolrinoPaints::instance().ownPaint(this->accountLogin_);
+    if (this->paintSwitch_ != nullptr)
+    {
+        this->paintSwitch_->setCurrentIndex(
+            solrinoPaint == SolrinoPaints::SHOW_JILTV ? 2
+            : solrinoPaint.isEmpty()                  ? 1
+                                                      : 0);
+    }
+    const bool showsJilTV = solrinoPaint == SolrinoPaints::SHOW_JILTV;
     const auto previewPaintId =
-        solrinoPaint.isEmpty()
-            ? paintId
-            : QString(SolrinoPaints::ID_PREFIX) + solrinoPaint;
+        showsJilTV               ? QString()
+        : solrinoPaint.isEmpty() ? paintId
+                                 : QString(SolrinoPaints::ID_PREFIX) +
+                                       solrinoPaint;
+    // For JilTV, the paint chat shows
     const bool useActivePaint =
-        !this->sevenTVLoaded_ && solrinoPaint.isEmpty();
+        showsJilTV || (!this->sevenTVLoaded_ && solrinoPaint.isEmpty());
     this->preview_->setPreview(this->accountDisplayName_, this->accountLogin_,
                                this->selectedColor_, previewPaintId,
                                useActivePaint, std::move(badges));
@@ -5769,7 +5882,8 @@ void VanityDialog::refreshPreview()
     {
         this->solrinoPaintPage_->setIdentity(this->accountDisplayName_,
                                              this->selectedColor_);
-        this->solrinoPaintPage_->setSelected(solrinoPaint);
+        this->solrinoPaintPage_->setSelected(
+            this->pickedSolrinoPaint(), !showsJilTV && !solrinoPaint.isEmpty());
     }
     if (this->paintGrid_ != nullptr)
     {

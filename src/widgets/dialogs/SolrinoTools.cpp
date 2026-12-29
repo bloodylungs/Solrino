@@ -38,6 +38,11 @@
 
 #include <pajlada/signals/signal.hpp>
 #include <pajlada/signals/signalholder.hpp>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QFormLayout>
+#include <QDialogButtonBox>
+#include <QDialog>
 #include <QHash>
 #include <QRegularExpression>
 #include <QRandomGenerator>
@@ -939,8 +944,8 @@ protected:
             showSavedMessages(s);
         });
         add("Chat stats", &showChatStats);
-        add("Share watch streak", [](Split *s) {
-            shareWatchStreak(s);
+        add("Cheer with bits", [](Split *s) {
+            showCheer(s->getSelectedChannel());
         });
         add("Show pinned message", [](Split *s) {
             if (s != nullptr)
@@ -1331,6 +1336,10 @@ void startUnbanRequestWatcher()
     // Requests already seen in each channel. The first look at a channel only
     // records what's there, so opening Solrino doesn't repeat old requests.
     static QHash<QString, QSet<QString>> seen;
+    // Twitch only gives the newest 25. When one of those is answered, an older
+    // one takes its place, which isn't a new request. So the time it was made
+    // decides: by Twitch's own times, as this PC's clock can be off.
+    static QHash<QString, QDateTime> newestMade;
     const auto check = [] {
         if (!getSettings()->solrinoUnbanRequestAlerts)
         {
@@ -1361,14 +1370,25 @@ void startUnbanRequestWatcher()
                     }
                     const bool firstLook = !seen.contains(roomId);
                     auto &known = seen[roomId];
+                    const auto newestBefore = newestMade.value(roomId);
                     for (const auto &request : page.requests)
                     {
+                        const auto made = QDateTime::fromString(
+                            request.createdAt, Qt::ISODateWithMs);
+                        if (made.isValid() &&
+                            (!newestMade.value(roomId).isValid() ||
+                             made > newestMade.value(roomId)))
+                        {
+                            newestMade.insert(roomId, made);
+                        }
                         if (request.id.isEmpty() || known.contains(request.id))
                         {
                             continue;
                         }
                         known.insert(request.id);
-                        if (firstLook)
+                        if (firstLook ||
+                            (newestBefore.isValid() && made.isValid() &&
+                             made <= newestBefore))
                         {
                             continue;
                         }
@@ -1414,82 +1434,130 @@ void startUnbanRequestWatcher()
     QTimer::singleShot(15 * 1000, qApp, check);
 }
 
-void shareWatchStreakIn(const ChannelPtr &channel, const QString &message)
+void showCheer(const ChannelPtr &channel, int amount, const QString &message)
 {
     auto twitch = std::dynamic_pointer_cast<TwitchChannel>(channel);
-    if (twitch == nullptr)
+    if (twitch == nullptr || twitch->isEmpty() || twitch->roomId().isEmpty())
     {
         if (channel != nullptr)
         {
-            channel->addSystemMessage(
-                "Watch streaks can only be shared in a Twitch channel.");
+            channel->addSystemMessage("Bits can only be sent in a Twitch chat.");
         }
         return;
     }
-
-    QString authError;
-    const auto auth = MoltorinoAuth::resolveCurrentUserToken(&authError);
+    const auto auth = MoltorinoAuth::resolveCurrentUserToken();
     if (auth.token.isEmpty())
     {
-        twitch->addSystemMessage(
-            MoltorinoAuth::authRequiredMessage("share your watch streak"));
+        twitch->addSystemMessage(MoltorinoAuth::authRequiredMessage("send bits"));
         return;
     }
 
-    std::weak_ptr<Channel> weak = twitch;
-    TwitchGql::useChatNotificationToken(
-        twitch->getName(), message, auth.token,
-        [weak](bool shared) {
-            auto channel = weak.lock();
-            if (channel == nullptr)
+    auto *dialog = new QDialog(&getApp()->getWindows()->getMainWindow());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(
+        QStringLiteral("Cheer in %1's chat").arg(twitch->getName()));
+    auto *layout = new QVBoxLayout(dialog);
+    auto *form = new QFormLayout();
+    auto *bits = new QSpinBox();
+    bits->setRange(1, 100000);
+    bits->setValue(std::clamp(amount, 1, 100000));
+    auto *text = new QLineEdit(message);
+    text->setMaxLength(400);
+    text->setPlaceholderText("Say something (optional)");
+    form->addRow("Bits:", bits);
+    form->addRow("Message:", text);
+    layout->addLayout(form);
+    auto *status = new QLabel("Checking how many bits you have...");
+    status->setWordWrap(true);
+    layout->addWidget(status);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    auto *send = buttons->addButton(QString(), QDialogButtonBox::ActionRole);
+    // Enter in the message box mustn't spend anything
+    send->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setAutoDefault(false);
+    layout->addWidget(buttons);
+
+    const auto balance = std::make_shared<int>(-1);
+    const auto sending = std::make_shared<bool>(false);
+    const auto refresh = [bits, send, status, balance, sending] {
+        const int count = bits->value();
+        send->setText(count == 1 ? QStringLiteral("Send 1 bit")
+                                 : QStringLiteral("Send %1 bits").arg(count));
+        const bool enough = *balance < 0 || count <= *balance;
+        send->setEnabled(enough && !*sending);
+        if (*balance >= 0 && !*sending)
+        {
+            status->setText(
+                enough ? QStringLiteral("You have %1 bits.").arg(*balance)
+                       : QStringLiteral("You only have %1 bits.").arg(*balance));
+        }
+    };
+    refresh();
+    QObject::connect(bits, &QSpinBox::valueChanged, dialog, refresh);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog,
+                     &QDialog::reject);
+
+    const QPointer<QDialog> open(dialog);
+    TwitchGql::getBitsBalance(
+        auth.token,
+        [open, balance, refresh](int count) {
+            if (open != nullptr)
             {
-                return;
-            }
-            if (shared)
-            {
-                // Twitch posts the streak in chat itself, so it shows up there
-                channel->addSystemMessage("Shared your watch streak!");
-            }
-            else
-            {
-                channel->addSystemMessage(
-                    "There's no watch streak to share right now. Twitch "
-                    "gives you one after watching several streams in a row, "
-                    "and it can be shared once per stream.");
+                *balance = count;
+                refresh();
             }
         },
-        [weak](const QString &error) {
-            if (auto channel = weak.lock())
+        [open, status](const QString &) {
+            if (open != nullptr)
             {
-                channel->addSystemMessage(
-                    MoltorinoAuth::normalizeAuthError("share your watch streak",
-                                                      error));
+                status->setText("Couldn't check how many bits you have.");
             }
         });
-}
 
-void shareWatchStreak(Split *split, const QString &message, bool askForMessage)
-{
-    split = focusedOrGiven(split);
-    if (split == nullptr)
-    {
-        return;
-    }
-    const auto channel = split->getSelectedChannel();
-    QString text = message;
-    if (askForMessage)
-    {
-        bool ok = false;
-        text = QInputDialog::getText(
-            split, "Share your watch streak",
-            "Add a message to go with it (optional):", QLineEdit::Normal,
-            message, &ok);
-        if (!ok)
+    // The same number for every try from this window, so Twitch can tell a
+    // second try from a second cheer
+    const auto cheerId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QObject::connect(send, &QPushButton::clicked, dialog, [=] {
+        if (*sending)
         {
             return;
         }
-    }
-    shareWatchStreakIn(channel, text);
+        *sending = true;
+        refresh();
+        bits->setEnabled(false);
+        text->setEnabled(false);
+        status->setText("Sending...");
+        const int count = bits->value();
+        TwitchGql::sendCheer(
+            twitch->roomId(), cheerId, count, text->text().trimmed(), auth.token,
+            [open, twitch, count] {
+                twitch->addSystemMessage(
+                    QStringLiteral("You sent %1 bit%2.")
+                        .arg(count)
+                        .arg(count == 1 ? QString() : QStringLiteral("s")));
+                if (open != nullptr)
+                {
+                    open->accept();
+                }
+            },
+            [open, twitch, status](const QString &error) {
+                const auto said =
+                    QStringLiteral(
+                        "Twitch didn't confirm your cheer: %1. Check your bits "
+                        "on Twitch before you try again.")
+                        .arg(error);
+                if (open != nullptr)
+                {
+                    // Stays off: whether it went through isn't certain
+                    status->setText(said);
+                }
+                else
+                {
+                    twitch->addSystemMessage(said);
+                }
+            });
+    });
+    dialog->show();
 }
 
 void showCommandPalette(Split *split)
@@ -1524,8 +1592,8 @@ void addToolsMenu(QMenu *menu, Split *split)
                              ChatStatsPanel::setOn(name, on);
                          });
     }
-    tools->addAction("Share watch streak...", split, [split] {
-        shareWatchStreak(split);
+    tools->addAction("Cheer with bits...", split, [split] {
+        showCheer(split->getSelectedChannel());
     });
     tools->addAction("Solrino Wrapped", split, [] {
         SolrinoWrappedDialog::showDialog();

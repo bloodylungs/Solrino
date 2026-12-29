@@ -20,8 +20,11 @@ namespace {
 
 /// Only Solrino's website may read the song. Anything else gets no CORS
 /// headers, so a browser won't let other pages see the answer.
-const QByteArray ALLOWED_ORIGIN =
-    "https://solrino.solrino-badge-server.workers.dev";
+const QByteArrayList ALLOWED_ORIGINS = {
+    "https://solrino.solrino-badge-server.workers.dev",
+    "https://solrino.lol",
+    "https://www.solrino.lol",
+};
 
 /// How long after the last request the browser source still counts as
 /// showing. The overlay page asks every second.
@@ -134,9 +137,9 @@ void SolrinoOverlayServer::start()
                                 origin = line.mid(7).trimmed();
                             }
                         }
-                        const bool allowed = origin == ALLOWED_ORIGIN;
+                        const bool allowed = ALLOWED_ORIGINS.contains(origin);
 
-                        const auto reply = [socket, allowed](
+                        const auto reply = [socket, allowed, origin](
                                                int code,
                                                const QByteArray &type,
                                                const QByteArray &body) {
@@ -150,7 +153,7 @@ void SolrinoOverlayServer::start()
                             if (allowed)
                             {
                                 head += "Access-Control-Allow-Origin: " +
-                                        ALLOWED_ORIGIN + "\r\n";
+                                        origin + "\r\n";
                                 head += "Access-Control-Allow-Private-Network: "
                                         "true\r\n";
                                 head += "Access-Control-Allow-Methods: GET\r\n";

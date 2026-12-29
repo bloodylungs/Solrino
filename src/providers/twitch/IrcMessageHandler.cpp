@@ -623,7 +623,7 @@ void IrcMessageHandler::handleRoomStateMessage(Communi::IrcMessage *message)
     if (auto it = tags.get("room-id"); it.has_value())
     {
         auto roomId = (*it);
-        twitchChannel->setRoomId(roomId);
+        twitchChannel->joinedRoom(roomId);
     }
 
     // Room modes

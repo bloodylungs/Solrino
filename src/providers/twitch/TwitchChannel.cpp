@@ -47,6 +47,7 @@
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "providers/twitch/TwitchUsers.hpp"
 #include "widgets/dialogs/BadgeRotationDialog.hpp"
+#include "singletons/Paths.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/StreamerMode.hpp"
 #include "singletons/Toasts.hpp"
@@ -65,6 +66,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDataStream>
+#include <QFile>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -73,6 +75,8 @@
 #include <QLocale>
 #include <QStringBuilder>
 #include <QThread>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QTimer>
 #include <rapidjson/document.h>
 
@@ -85,6 +89,86 @@
 #include <mutex>
 
 namespace chatterino {
+
+namespace {
+
+/// The room ID of every chat that was joined before, kept between starts
+class KnownRooms
+{
+public:
+    static bool has(const QString &login)
+    {
+        return rooms().contains(login);
+    }
+
+    static QString get(const QString &login)
+    {
+        return rooms().value(login);
+    }
+
+    static void remember(const QString &login, const QString &id)
+    {
+        if (login.isEmpty() || id.isEmpty() || rooms().value(login) == id)
+        {
+            return;
+        }
+        rooms().insert(login, id);
+        static bool saving = false;
+        if (saving)
+        {
+            return;
+        }
+        saving = true;
+        QTimer::singleShot(3000, qApp, [] {
+            saving = false;
+            QJsonObject out;
+            for (auto it = rooms().cbegin(); it != rooms().cend(); ++it)
+            {
+                out.insert(it.key(), it.value());
+            }
+            QSaveFile file(path());
+            if (file.open(QIODevice::WriteOnly))
+            {
+                file.write(QJsonDocument(out).toJson(QJsonDocument::Compact));
+                file.commit();
+            }
+        });
+    }
+
+private:
+    static QString path()
+    {
+        return getApp()->getPaths().miscDirectory +
+               QStringLiteral("/solrino-rooms.json");
+    }
+
+    static QHash<QString, QString> &rooms()
+    {
+        static QHash<QString, QString> known = [] {
+            QHash<QString, QString> loaded;
+            QFile file(path());
+            if (file.open(QIODevice::ReadOnly) && file.size() < 4 * 1024 * 1024)
+            {
+                static const QRegularExpression digits(
+                    QStringLiteral("^[0-9]{1,20}$"));
+                const auto json =
+                    QJsonDocument::fromJson(file.readAll()).object();
+                for (auto it = json.begin(); it != json.end(); ++it)
+                {
+                    const auto id = it.value().toString();
+                    if (digits.match(id).hasMatch())
+                    {
+                        loaded.insert(it.key(), id);
+                    }
+                }
+            }
+            return loaded;
+        }();
+        return known;
+    }
+};
+
+}  // namespace
 
 using namespace literals;
 using namespace std::chrono_literals;
@@ -1393,6 +1477,61 @@ TwitchChannel::~TwitchChannel()
 void TwitchChannel::initialize()
 {
     this->refreshBadges();
+
+    if (getApp()->isTest() || this->isEmpty() || !KnownRooms::has(this->getName()))
+    {
+        return;
+    }
+    // Twitch only lets about 20 chats be joined every 10 seconds, so with many
+    // tabs the last ones would stay empty for a long time. The chats on screen
+    // go first (see viewShown), the others follow a few at a time.
+    static int waiting = 0;
+    const int place = waiting++;
+    QTimer::singleShot(150 + (place / 4) * 60, &this->lifetimeGuard_,
+                       [weak = this->weakFromThis()] {
+                           waiting--;
+                           if (auto self = weak.lock())
+                           {
+                               self->startFromKnownRoom();
+                           }
+                       });
+}
+
+void TwitchChannel::startFromKnownRoom()
+{
+    if (!this->roomId().isEmpty() || isAppAboutToQuit())
+    {
+        return;
+    }
+    const auto id = KnownRooms::get(this->getName());
+    if (!id.isEmpty())
+    {
+        this->startedEarly_ = true;
+        this->setRoomId(id);
+    }
+}
+
+void TwitchChannel::joinedRoom(const QString &id)
+{
+    if (!getApp()->isTest())
+    {
+        KnownRooms::remember(this->getName(), id);
+    }
+    const bool early = std::exchange(this->startedEarly_, false);
+    const bool sameRoom = this->roomId() == id;
+    this->setRoomId(id);
+    if (early && sameRoom)
+    {
+        // What was said between loading the history and joining. A little
+        // later, as the history service needs a moment to have it too.
+        QTimer::singleShot(1500, &this->lifetimeGuard_,
+                           [weak = this->weakFromThis()] {
+                               if (auto self = weak.lock())
+                               {
+                                   self->loadRecentMessagesReconnect();
+                               }
+                           });
+    }
 }
 
 bool TwitchChannel::isEmpty() const
@@ -4166,6 +4305,17 @@ void TwitchChannel::viewShown()
         return;
     }
     this->shownInSplit_ = true;
+    if (!getApp()->isTest())
+    {
+        // Next in line: accounts have to be ready first
+        QTimer::singleShot(0, &this->lifetimeGuard_,
+                           [weak = this->weakFromThis()] {
+                               if (auto self = weak.lock())
+                               {
+                                   self->startFromKnownRoom();
+                               }
+                           });
+    }
     if (this->historyIsShort_ && !this->loadingRecentMessages_.test())
     {
         this->loadRestOfHistory();

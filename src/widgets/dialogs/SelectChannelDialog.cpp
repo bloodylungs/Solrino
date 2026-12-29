@@ -345,6 +345,25 @@ SelectChannelDialog::SelectChannelDialog(QWidget *parent)
     ui.automod->installEventFilter(&this->tabFilter_);
     ui.automodChannel->installEventFilter(&this->tabFilter_);
 
+    // Everything
+    ui.everything = new AutoCheckedRadioButton("Everything");
+    layout->addWidget(ui.everything);
+
+    ui.everythingLabel = new QLabel(
+        "Every chat you have open, together in one. Chats you open or close "
+        "later are added and removed by themselves.");
+    ui.everythingLabel->setVisible(false);
+    ui.everythingLabel->setWordWrap(true);
+    layout->addWidget(ui.everythingLabel);
+
+    QObject::connect(ui.everything, &AutoCheckedRadioButton::toggled, this,
+                     [this](bool enabled) {
+                         auto &ui = this->ui_;
+                         ui.everythingLabel->setVisible(enabled);
+                     });
+
+    ui.everything->installEventFilter(&this->tabFilter_);
+
     layout->addStretch(1);
 
     ui.notebook->addPage(ui.twitchPage, "Twitch");
@@ -644,6 +663,11 @@ void SelectChannelDialog::setSelectedChannel(
         case Channel::Type::Multi: {
             this->ui_.channelAnonymous->setChecked(false);
             const auto *mc = dynamic_cast<const MultiChannel *>(channel.get());
+            if (mc && mc->isEverything())
+            {
+                this->ui_.everything->setFocus();
+                break;
+            }
             if (mc)
             {
                 size_t index = 0;
@@ -764,6 +788,19 @@ IndirectChannel SelectChannelDialog::getSelectedChannel() const
         return getApp()->getTwitch()->getAutomodChannel();
     }
 
+    if (this->ui_.everything->isChecked())
+    {
+        // Pressing OK again keeps the one that's there
+        if (const auto *multi = dynamic_cast<const MultiChannel *>(
+                this->selectedChannel_.get());
+            multi != nullptr && multi->isEverything())
+        {
+            return this->selectedChannel_;
+        }
+        return {MultiChannel::makeEverything(
+            MultiChannelIndicatorMode::ChannelName)};
+    }
+
     return this->selectedChannel_;
 }
 
@@ -827,6 +864,12 @@ bool SelectChannelDialog::EventFilter::eventFilter(QObject *watched,
 
             if (widget == ui.automodChannel)
             {
+                ui.everything->setFocus();
+                return true;
+            }
+
+            if (widget == ui.everything)
+            {
                 ui.channel->setFocus();
                 return true;
             }
@@ -851,15 +894,13 @@ bool SelectChannelDialog::EventFilter::eventFilter(QObject *watched,
 
             if (widget == ui.channelName)
             {
-                if (ui.automodChannel->isVisible())
-                {
-                    ui.automodChannel->setFocus();
-                    ui.automodChannel->selectAll();
-                }
-                else
-                {
-                    ui.automod->setFocus();
-                }
+                ui.everything->setFocus();
+                return true;
+            }
+
+            if (widget == ui.everything)
+            {
+                ui.automod->setFocus();
                 return true;
             }
 

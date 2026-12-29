@@ -1673,7 +1673,7 @@ void SplitInput::handleImagePaste(const QMimeData *source)
         msgBox.setText("Image upload");
         msgBox.setInformativeText(
             "You are uploading an image to a 3rd party service not in "
-            "control of the Moltorino team. You may not be able to "
+            "control of the Solrino team. You may not be able to "
             "remove the image from the site. Are you okay with this?");
         auto *cancel = msgBox.addButton(QMessageBox::Cancel);
         auto *yes = msgBox.addButton(QMessageBox::Yes);
@@ -5289,6 +5289,40 @@ void SplitInput::giveFocus(Qt::FocusReason reason)
     this->ui_.textEdit->setFocus(reason);
 }
 
+void SplitInput::replyOnPlatformOf(const ChannelPtr &channel)
+{
+    auto *multi =
+        dynamic_cast<MultiChannel *>(this->split_->getChannel().get());
+    if (multi == nullptr)
+    {
+        return;
+    }
+    const auto children = multi->channels();
+    const auto found =
+        std::ranges::find_if(children, [&channel](const auto &child) {
+            return child.channel == channel;
+        });
+    if (found == children.end())
+    {
+        return;
+    }
+    const auto index = size_t(found - children.begin());
+    const auto active = multi->activeChannelIndex();
+    if (index == active)
+    {
+        return;
+    }
+    const auto before = this->platformBeforeReply_.value_or(active);
+    // Switching drops a reply to the other platform, which mustn't switch back
+    this->platformBeforeReply_.reset();
+    multi->setActiveChannelIndex(index);
+    getApp()->getWindows()->forceLayoutChannelViews();
+    if (before != index)
+    {
+        this->platformBeforeReply_ = before;
+    }
+}
+
 void SplitInput::setReply(MessagePtr target, std::weak_ptr<Channel> channel)
 {
     ++this->draftRevision_;
@@ -5394,6 +5428,21 @@ void SplitInput::clearReplyTarget()
     this->ui_.textEdit->setIgnoredCompletionPrefix({});
     ++this->draftRevision_;
     this->replyTarget_.reset();
+    if (this->platformBeforeReply_)
+    {
+        // Once the message is on its way
+        QTimer::singleShot(0, this, [this] {
+            const auto before =
+                std::exchange(this->platformBeforeReply_, std::nullopt);
+            auto *multi =
+                dynamic_cast<MultiChannel *>(this->split_->getChannel().get());
+            if (before && multi != nullptr && this->replyTarget_ == nullptr)
+            {
+                multi->setActiveChannelIndex(*before);
+                getApp()->getWindows()->forceLayoutChannelViews();
+            }
+        });
+    }
     this->ui_.replyMessage->clearMessage();
     this->ui_.vbox->setSpacing(0);
     if (!this->isHidden())
@@ -5835,6 +5884,8 @@ void SplitInput::updateChannel()
 
         if (this->replyTarget_ && this->replyChannel_.lock() != selected)
         {
+            // Another platform was picked by hand: stay there
+            this->platformBeforeReply_.reset();
             this->setReply(nullptr, {});
         }
 

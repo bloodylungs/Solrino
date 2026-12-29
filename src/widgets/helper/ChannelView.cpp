@@ -9248,6 +9248,15 @@ bool ChannelView::setInputReply(const MessagePtr &message)
         return false;
     }
 
+    if (this->context_ == Context::ReplyThread)
+    {
+        if (auto *popup = dynamic_cast<ReplyThreadPopup *>(this->window()))
+        {
+            popup->setReplyTarget(message);
+            return true;
+        }
+    }
+
     auto chan = this->inferChannel(*message);
     if (chan->isYouTubeChannel())
     {
@@ -9314,6 +9323,7 @@ bool ChannelView::setInputReply(const MessagePtr &message)
         }
     }
 
+    this->split_->getInput().replyOnPlatformOf(chan);
     this->split_->setInputReply(message, chan);
     return true;
 }
@@ -9336,7 +9346,8 @@ void ChannelView::showReplyThreadPopup(const MessagePtr &message)
     auto *popup =
         new ReplyThreadPopup(getSettings()->autoCloseThreadPopup, this->split_);
 
-    popup->setThread(message->replyThread, this->inferChannel(*message));
+    popup->setThread(message->replyThread, this->inferChannel(*message),
+                     message);
 
     popup->showAt(QCursor::pos());
     popup->giveFocus(Qt::MouseFocusReason);

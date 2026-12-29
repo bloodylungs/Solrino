@@ -1,6 +1,9 @@
 #include "widgets/dialogs/SolrinoPaintGallery.hpp"
 
+#include "Application.hpp"
+#include "controllers/accounts/AccountController.hpp"
 #include "providers/moltorino/SolrinoPaints.hpp"
+#include "providers/twitch/TwitchAccount.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/Theme.hpp"
 
@@ -10,6 +13,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -49,6 +53,16 @@ public:
         return this->paint_ ? this->paint_->style().name : QString();
     }
 
+    /// Every word has to be in its name or description
+    bool matches(const QStringList &words) const
+    {
+        return std::ranges::all_of(words, [this](const QString &word) {
+            return this->paintName().contains(word, Qt::CaseInsensitive) ||
+                   (this->paint_ && this->paint_->style().description.contains(
+                                        word, Qt::CaseInsensitive));
+        });
+    }
+
     /// Where it sits in Solrino's list, which is oldest first
     int addedOrder = 0;
 
@@ -64,11 +78,12 @@ public:
         this->update();
     }
 
-    void setSelected(bool selected)
+    void setSelected(bool selected, bool shown)
     {
-        if (this->selected_ != selected)
+        if (this->selected_ != selected || this->shown_ != shown)
         {
             this->selected_ = selected;
+            this->shown_ = shown;
             this->update();
         }
     }
@@ -182,7 +197,7 @@ protected:
         QString tag;
         if (this->selected_)
         {
-            tag = u"WEARING"_s;
+            tag = this->shown_ || !this->paint_ ? u"WEARING"_s : u"PICKED"_s;
         }
         else if (this->paint_)
         {
@@ -225,6 +240,7 @@ private:
     QString name_;
     QColor color_;
     bool selected_ = false;
+    bool shown_ = true;
     bool hovered_ = false;
     float scale_ = 1.F;
 };
@@ -245,6 +261,17 @@ SolrinoPaintGallery::SolrinoPaintGallery(QWidget *parent)
     this->status_->setObjectName(u"VanityHint"_s);
     this->status_->setWordWrap(true);
     layout->addWidget(this->status_);
+
+    auto *search = new QLineEdit(this);
+    search->setObjectName(u"VanitySearch"_s);
+    search->setPlaceholderText(u"Search paints"_s);
+    search->setAccessibleName(u"Search paints"_s);
+    search->setClearButtonEnabled(true);
+    QObject::connect(search, &QLineEdit::textChanged, this,
+                     [this](const QString &text) {
+                         this->setSearch(text);
+                     });
+    layout->addWidget(search);
 
     auto *filters = new QHBoxLayout;
     filters->setContentsMargins(0, 0, 0, 0);
@@ -293,6 +320,11 @@ SolrinoPaintGallery::SolrinoPaintGallery(QWidget *parent)
     filters->addWidget(sort);
     layout->addLayout(filters);
 
+    this->empty_ = new QLabel(u"No paints match that."_s, this);
+    this->empty_->setObjectName(u"VanityHint"_s);
+    this->empty_->hide();
+    layout->addWidget(this->empty_);
+
     this->scroll_ = new QScrollArea(this);
     this->scroll_->setWidgetResizable(true);
     this->scroll_->setFrameShape(QFrame::NoFrame);
@@ -308,8 +340,14 @@ SolrinoPaintGallery::SolrinoPaintGallery(QWidget *parent)
     // "No paint" first, then every paint
     auto *none = new SolrinoPaintTile(nullptr, this->grid_);
     this->tiles_.push_back(none);
+    const auto me = getApp()->getAccounts()->twitch.getCurrent()->getUserId();
     for (const auto &paint : SolrinoPaints::instance().catalog())
     {
+        // Paints made for someone else aren't shown
+        if (!paint->style().canBeWornBy(me))
+        {
+            continue;
+        }
         auto *tile = new SolrinoPaintTile(paint, this->grid_);
         tile->addedOrder = int(this->tiles_.size());
         this->tiles_.push_back(tile);
@@ -342,11 +380,11 @@ void SolrinoPaintGallery::setIdentity(const QString &displayName,
     }
 }
 
-void SolrinoPaintGallery::setSelected(const QString &paintId)
+void SolrinoPaintGallery::setSelected(const QString &paintId, bool shown)
 {
     for (auto *tile : this->tiles_)
     {
-        tile->setSelected(tile->paintId() == paintId);
+        tile->setSelected(tile->paintId() == paintId, shown);
     }
 }
 
@@ -400,6 +438,14 @@ void SolrinoPaintGallery::setSort(const QString &mode)
     this->relayout();
 }
 
+void SolrinoPaintGallery::setSearch(const QString &text)
+{
+    this->search_ = text.simplified().split(u' ', Qt::SkipEmptyParts);
+    this->columns_ = 0;
+    this->relayout();
+    this->scroll_->verticalScrollBar()->setValue(0);
+}
+
 void SolrinoPaintGallery::relayout()
 {
     const int available = std::max(
@@ -413,6 +459,11 @@ void SolrinoPaintGallery::relayout()
     }
     this->columns_ = columns;
 
+    // The last list may have been longer or shorter
+    for (int row = 0; row < this->gridLayout_->rowCount(); ++row)
+    {
+        this->gridLayout_->setRowStretch(row, 0);
+    }
     while (this->gridLayout_->count() > 0)
     {
         delete this->gridLayout_->takeAt(0);
@@ -445,9 +496,13 @@ void SolrinoPaintGallery::relayout()
     int index = 0;
     for (auto *tile : ordered)
     {
+        // "No paint" shows with every filter, but not while searching
         const bool shown =
-            tile->paintId().isEmpty() || this->filter_ == Filter::All ||
-            (this->filter_ == Filter::Animated) == tile->animated();
+            tile->paintId().isEmpty()
+                ? this->search_.isEmpty()
+                : tile->matches(this->search_) &&
+                      (this->filter_ == Filter::All ||
+                       (this->filter_ == Filter::Animated) == tile->animated());
         tile->setVisible(shown);
         if (!shown)
         {
@@ -456,6 +511,7 @@ void SolrinoPaintGallery::relayout()
         this->gridLayout_->addWidget(tile, index / columns, index % columns);
         ++index;
     }
+    this->empty_->setVisible(index == 0);
     for (int column = 0; column < 4; ++column)
     {
         this->gridLayout_->setColumnStretch(column, column < columns ? 1 : 0);

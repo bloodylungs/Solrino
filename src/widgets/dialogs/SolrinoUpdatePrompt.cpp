@@ -65,7 +65,7 @@ const std::array<Section, 4> &sections()
          QColor(63, 191, 109, 100)},
         {"fixed", "FIXED", QColor(156, 194, 255), QColor(47, 111, 214, 60),
          QColor(91, 143, 230, 100)},
-        {"changed", "CHANGED", QColor(255, 196, 120), QColor(200, 120, 20, 50),
+        {"changed", "IMPROVED", QColor(255, 196, 120), QColor(200, 120, 20, 50),
          QColor(255, 180, 84, 90)},
         {"removed", "REMOVED", MUTED, QColor(255, 255, 255, 16),
          QColor(255, 255, 255, 34)},

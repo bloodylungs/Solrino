@@ -127,10 +127,10 @@ QPixmap Paint::renderPixmap(const QString &text, const QFont &font,
     const auto baseline = textBaseline(font, nametagBoundingRect);
     contentPainter.drawText(QPointF(nametagBoundingRect.left(), baseline),
                             nametagText);
-    if (this->thickLetters())
+    if (const qreal extra = this->extraLetterWidth(); extra > 0)
     {
-        for (const auto &offset : {QPointF(0.6, 0), QPointF(0, 0.6),
-                                   QPointF(0, -0.6), QPointF(-0.6, 0)})
+        for (const auto &offset : {QPointF(extra, 0), QPointF(0, extra),
+                                   QPointF(0, -extra), QPointF(-extra, 0)})
         {
             contentPainter.drawText(
                 QPointF(nametagBoundingRect.left(), baseline) + offset,
@@ -231,9 +231,9 @@ QString Paint::getTooltip() const
     return u"<span>Paint: %1</span>"_s.arg(this->name_.toHtmlEscaped());
 }
 
-bool Paint::thickLetters() const
+qreal Paint::extraLetterWidth() const
 {
-    return false;
+    return 0;
 }
 
 bool Paint::loaded() const

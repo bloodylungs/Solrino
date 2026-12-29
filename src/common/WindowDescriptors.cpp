@@ -195,6 +195,7 @@ void SplitDescriptor::loadFromJSON(SplitDescriptor &descriptor,
             qmagicenum::enumCast<MultiChannelIndicatorMode>(modeStr).value_or(
                 MultiChannelIndicatorMode::PlatformBadgeIfUnselected);
         descriptor.mcIndex = static_cast<uint32_t>(data["activeIndex"].toInt());
+        descriptor.mcEverything = data["everything"].toBool();
     }
 }
 
@@ -243,6 +244,10 @@ IndirectChannel SplitDescriptor::decodeChannel() const
             return getApp()->getTikTokChatServer()->getOrCreate(
                 this->channelName_);
         case Channel::Type::Multi: {
+            if (this->mcEverything)
+            {
+                return {MultiChannel::makeEverything(this->mcIndicator)};
+            }
             QVarLengthArray<MultiChannel::Spec, 4> specs;
             for (const auto &child : this->children)
             {

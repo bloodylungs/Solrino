@@ -4,7 +4,9 @@
 #include "util/MultiChannelIndicatorMode.hpp"
 
 #include <pajlada/signals/scoped-connection.hpp>
+#include <QTimer>
 
+#include <memory>
 #include <vector>
 
 namespace chatterino {
@@ -37,6 +39,12 @@ public:
 
     MultiChannel(std::span<const Spec> channels,
                  MultiChannelIndicatorMode indicatorMode);
+
+    /// "Everything": every chat that's open anywhere, together. Chats join when
+    /// they're opened and leave when they're closed.
+    static std::shared_ptr<MultiChannel> makeEverything(
+        MultiChannelIndicatorMode indicatorMode);
+    bool isEverything() const;
 
     struct ChildChannel {
         Platform platform;
@@ -76,6 +84,10 @@ public:
     MultiChannelIndicatorMode indicatorMode() const;
 
 private:
+    ChildChannel follow(Platform platform, ChannelPtr channel);
+    /// Compares the followed chats with the open ones
+    void syncEverything();
+
     void refreshDisplayName();
     void setComputedName(const QString &name);
 
@@ -83,6 +95,9 @@ private:
     QString computedName;
     std::vector<ChildChannel> channels_;
     size_t activeChannel_ = 0;
+
+    /// Only for "Everything": checks which chats are open
+    std::unique_ptr<QTimer> everythingTimer_;
 
     MultiChannelIndicatorMode indicatorMode_ =
         MultiChannelIndicatorMode::PlatformBadgeIfUnselected;

@@ -53,6 +53,17 @@ struct HighlightMatch {
     bool operator==(const HighlightMatch &other) const = default;
 };
 
+/// Names of the built-in highlights that can show the ping popup
+inline constexpr auto PING_SELF = "@self";
+inline constexpr auto PING_WHISPER = "@whisper";
+inline constexpr auto PING_SUB = "@sub";
+inline constexpr auto PING_THREAD = "@thread";
+
+/// Whether a highlight shows the ping popup. Your name and your own phrases do
+/// unless turned off, the other built-in ones only when turned on.
+bool pingPopupOn(const QString &highlight);
+void setPingPopup(const QString &highlight, bool on);
+
 struct HighlightResult {
     HighlightResult(bool _alert, bool _playSound,
                     std::optional<QUrl> _customSoundUrl,

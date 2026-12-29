@@ -22,6 +22,11 @@ public:
     static ChatleeBadges &instance();
 
     void start();
+    /// Asks for the list again now, for "Reload badges and paints"
+    void reload()
+    {
+        this->request();
+    }
 
     pajlada::Signals::NoArgSignal badgesUpdated;
 

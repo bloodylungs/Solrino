@@ -944,7 +944,7 @@ def sd_heart(cx, cy, size, tilt=0.0):
     return np.where(px + py > 1, upper, lower * np.sign(px - py)) * size
 
 
-def valentines_2027():
+def valentines_2027(hearts=True):
     """A pink glass star with a heart beating inside it and small hearts rising past."""
     down, size, thickness = LETTER_FIT[SHAPE]
     letter = sd_letter(FREE_SCALE, down * FREE_SCALE, thickness * FREE_SCALE, size)
@@ -961,7 +961,7 @@ def valentines_2027():
     shine = smooth(0.1, -0.02, Y + 0.3 - 0.38 * (X + 0.1) ** 2) * smooth(-0.72, -0.5, Y)
     rng = np.random.default_rng(14)
     rising = []
-    for i in range(9):
+    for i in range(9 if hearts else 0):
         side = -1 if i % 2 == 0 else 1
         rising.append((side * rng.uniform(0.48, 0.9), rng.uniform(0, 1), rng.uniform(0.09, 0.15),
                        rng.uniform(-0.5, 0.5), rng.uniform(0, 1)))

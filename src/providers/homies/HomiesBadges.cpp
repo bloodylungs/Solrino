@@ -277,6 +277,12 @@ HomiesBadges::~HomiesBadges()
     this->lifetimeState_->owner = nullptr;
 }
 
+void HomiesBadges::reload()
+{
+    this->loadStarted_.store(true);
+    this->loadHomiesBadges();
+}
+
 void HomiesBadges::startLoading()
 {
     if (this->loadStarted_.exchange(true))

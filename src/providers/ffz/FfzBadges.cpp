@@ -113,6 +113,13 @@ void FfzBadges::load()
 
             auto jsonRoot = result.parseJson();
             this->tgBadges.guard();
+            if (jsonRoot.value("badges").toArray().isEmpty())
+            {
+                return;
+            }
+            // Loaded again: people who lost a badge shouldn't keep it
+            this->userBadges.clear();
+            this->otherUserBadges.clear();
             for (const auto &jsonBadge_ : jsonRoot.value("badges").toArray())
             {
                 auto jsonBadge = jsonBadge_.toObject();

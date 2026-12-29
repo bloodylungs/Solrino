@@ -10,6 +10,7 @@
 #include "providers/twitch/TwitchBadges.hpp"
 #include "singletons/Fonts.hpp"
 #include "singletons/Settings.hpp"
+#include "singletons/SolrinoProfileImport.hpp"
 #include "singletons/Theme.hpp"
 #include "singletons/ThemeVideo.hpp"
 #include "singletons/ThemeVideoDecoder.hpp"
@@ -2875,6 +2876,35 @@ QWidget *CustomizationPage::buildShareTab()
     importFileLayout->addWidget(importFile);
     importFileLayout->addStretch(1);
     importForm->addRow(u"Theme file:"_s, importFileRow);
+    auto *bringThemes = new QPushButton(u"Bring over my themes"_s);
+    bringThemes->setToolTip(
+        u"Copies the themes you have in Chatterino, Moltorino and other chat "
+        "apps on this PC."_s);
+    auto *bringRow = new QWidget;
+    auto *bringLayout = new QHBoxLayout(bringRow);
+    bringLayout->setContentsMargins(0, 0, 0, 0);
+    bringLayout->addWidget(bringThemes);
+    bringLayout->addStretch(1);
+    importForm->addRow(u"Other apps:"_s, bringRow);
+    QObject::connect(bringThemes, &QPushButton::clicked, this, [this] {
+        const auto &paths = getApp()->getPaths();
+        QStringList copied;
+        for (const auto &folder : otherThemeFolders(paths.rootAppDataDirectory))
+        {
+            copied += importThemes(folder, paths.themesDirectory);
+        }
+        if (copied.isEmpty())
+        {
+            this->setStatus(u"No other themes were found on this PC."_s);
+            return;
+        }
+        getTheme()->reloadAvailableThemes();
+        this->reloadProfiles(copied.constFirst());
+        this->setStatus(
+            u"Brought over %1 theme%2. Pick one, then choose Apply theme."_s
+                .arg(copied.size())
+                .arg(copied.size() == 1 ? QString() : u"s"_s));
+    });
     layout->addWidget(import);
     layout->addStretch(1);
 

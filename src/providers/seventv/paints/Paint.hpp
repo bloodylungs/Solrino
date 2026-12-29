@@ -53,8 +53,9 @@ protected:
     static qreal offsetRepeatingStopPosition(qreal position,
                                              const QGradientStops &stops);
     virtual qint64 sourcePixmapCacheKey() const;
-    /// Slightly thicker letters, so a picture inside them shows better
-    virtual bool thickLetters() const;
+    /// How much thicker to draw letters on each side, so a picture inside them
+    /// shows better. Too much fills in small letters.
+    virtual qreal extraLetterWidth() const;
 
 private:
     QPixmap renderPixmap(const QString &text, const QFont &font,

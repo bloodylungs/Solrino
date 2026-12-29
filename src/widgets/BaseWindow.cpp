@@ -904,7 +904,8 @@ bool BaseWindow::applyLastBoundsCheck()
 void BaseWindow::resizeEvent(QResizeEvent *)
 {
 
-    if (!this->flags_.has(DisableLayoutSave))
+    // Windows still get events while quitting, after the window manager is gone
+    if (!this->flags_.has(DisableLayoutSave) && !isAppAboutToQuit())
     {
         getApp()->getWindows()->queueSave();
     }
@@ -919,7 +920,8 @@ void BaseWindow::moveEvent(QMoveEvent *event)
 {
 
 #ifdef CHATTERINO
-    if (!this->flags_.has(DisableLayoutSave))
+    // Windows still get events while quitting, after the window manager is gone
+    if (!this->flags_.has(DisableLayoutSave) && !isAppAboutToQuit())
     {
         getApp()->getWindows()->queueSave();
     }

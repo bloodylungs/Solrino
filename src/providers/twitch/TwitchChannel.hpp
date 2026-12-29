@@ -709,6 +709,8 @@ private:
     void setVIP(bool value);
     void setStaff(bool value);
     void setRoomId(const QString &id);
+    /// Twitch said this chat's room ID, which means it's joined now
+    void joinedRoom(const QString &id);
     void setRoomModes(const RoomModes &newRoomModes);
     void setDisplayName(const QString &name);
     void setLocalizedName(const QString &name);
@@ -834,6 +836,11 @@ private:
     QDateTime hiddenSince_ = QDateTime::currentDateTimeUtc();
     /// Only a little history was loaded, because no one was looking yet
     bool historyIsShort_ = false;
+    /// Loads everything from the room ID this chat had last time, without
+    /// waiting to join it
+    void startFromKnownRoom();
+    /// Started from a known room ID, and not joined yet
+    bool startedEarly_ = false;
     void loadRestOfHistory();
     std::unordered_map<QString, std::weak_ptr<MessageThread>> threads_;
 

@@ -416,6 +416,23 @@ public:
     BoolSetting showBadgesChatsen = {"/appearance/badges/chatsen", true};
     BoolSetting showBadgesDankChat = {"/appearance/badges/dankchat", true};
     BoolSetting showBadgesChatty = {"/appearance/badges/chatty", true};
+    BoolSetting showBadgesSatorino = {"/appearance/badges/satorino", true};
+    BoolSetting showBadgesModdex = {"/appearance/badges/moddex", true};
+    BoolSetting showBadgesPolandBot = {"/appearance/badges/polandbot", true};
+    BoolSetting showBadgesPears = {"/appearance/badges/pears", true};
+    BoolSetting showBadgesUChat = {"/appearance/badges/uchat", true};
+    BoolSetting showBadgesBChat = {"/appearance/badges/bchat", true};
+    BoolSetting showBadgesEnhancer = {"/appearance/badges/enhancer", true};
+    BoolSetting showBadgesSevenOverlay = {"/appearance/badges/7overlay",
+                                           true};
+    BoolSetting showBadgesFolhinha = {"/appearance/badges/folhinha", true};
+    BoolSetting showBadgesTurteg = {"/appearance/badges/turteg", true};
+    BoolSetting showBadgesBetterino = {"/appearance/badges/betterino", true};
+    BoolSetting showBadgesTwir = {"/appearance/badges/twir", true};
+    BoolSetting showBadgesCyex = {"/appearance/badges/cyex", true};
+    /// Asked about the people chatting
+    BoolSetting showBadgesCyexTv = {"/appearance/badges/cyexTv", true};
+    BoolSetting showBadgesEloWard = {"/appearance/badges/eloward", true};
     /// JilTV paints, for people without a Solrino or 7TV paint
     BoolSetting showJilTVPaints = {"/appearance/jilTVPaints", true};
     BoolSetting useCustomFfzModeratorBadges = {
@@ -437,6 +454,8 @@ public:
         "/moltorino/wrapped/announcedMonth", ""};
     /// JSON object of Twitch login to the Solrino paint worn on this device
     QStringSetting solrinoOwnPaints = {"/moltorino/vanity/solrinoPaints", ""};
+    /// The Solrino paint to go back to after showing a 7TV or JilTV one
+    QStringSetting solrinoLastPaint = {"/solrino/vanity/lastPaint", ""};
     QStringSetting sevenTVVanityTwitchUserId = {
         "/moltorino/vanity/sevenTVTwitchUserId", ""};
     QStringSetting sevenTVVanityUserId = {"/moltorino/vanity/sevenTVUserId",
@@ -1244,6 +1263,13 @@ public:
     /// Raids with fewer viewers than this get no shoutout. 0 shouts out all.
     IntSetting solrinoRaidShoutoutMinViewers{
         "/solrino/raids/shoutoutMinViewers", 0};
+    /// What happens when the browser opens another stream: nothing (empty),
+    /// "window" shows its chat in a window of its own, and "tab" goes to the
+    /// tab with the /watching split
+    QStringSetting solrinoWatching{"/solrino/watching", ""};
+    /// Where that window was last: x,y,width,height
+    QStringSetting solrinoWatchingWindowPlace{"/solrino/watchingWindowPlace",
+                                              ""};
     /// New unban requests appear in chat for streamers and mods
     BoolSetting solrinoUnbanRequestAlerts{"/solrino/unbanRequestAlerts", true};
     /// How the Other Badges tab in /vanity is sorted
@@ -1268,6 +1294,11 @@ public:
     /// Each channel's own game command, for those that don't use !game
     ChatterinoSetting<QStringList> solrinoGameCommands = {
         "/solrino/gameBar/commands", {}};
+    /// Which highlights show the ping popup, for the ones changed from how
+    /// they start. "1" or "0", then the phrase, or "@" and the name of a
+    /// built-in one. See pingPopupOn.
+    ChatterinoSetting<QStringList> solrinoPingChoices = {
+        "/solrino/ping/choices", {}};
     BoolSetting solrinoPingInChat{"/solrino/ping/inChat", true};
     BoolSetting solrinoPingOnScreen{"/solrino/ping/onScreen", true};
     BoolSetting solrinoDockOverTwitchChat{"/solrino/dockOverTwitchChat", true};

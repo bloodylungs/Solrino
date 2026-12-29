@@ -124,6 +124,10 @@ HighlightPhrase HighlightModel::getItemFromRow(
     *matchColor =
         row[Column::MatchAppearance]->data(Qt::DecorationRole).value<QColor>();
 
+    // Kept beside the highlights, by the phrase
+    setPingPopup(row[Column::Pattern]->data(Qt::DisplayRole).toString(),
+                 row[Column::PingPopup]->data(Qt::CheckStateRole).toBool());
+
     return HighlightPhrase{
         row[Column::Pattern]->data(Qt::DisplayRole).toString(),
         row[Column::ShowInMentions]->data(Qt::CheckStateRole).toBool(),
@@ -158,6 +162,7 @@ void HighlightModel::getRowFromItem(const HighlightPhrase &item,
     setMatchAppearanceItem(row[Column::MatchAppearance], *item.getMatchColor(),
                            item.getMatchStyle(), item.getMatchPaintID());
     setChannelScopeItem(row[Column::ChannelScope], item.getChannelScope());
+    setBoolItem(row[Column::PingPopup], pingPopupOn(item.getPattern()));
 }
 
 void HighlightModel::afterInit()
@@ -202,6 +207,8 @@ void HighlightModel::afterInit()
         getSettings()->selfHighlightMatchPaintID.getValue());
     disableChannelScope(usernameRow);
 
+    setBoolItem(usernameRow[Column::PingPopup], pingPopupOn(PING_SELF), true,
+                false);
     this->insertCustomRow(usernameRow, HighlightRowIndexes::SelfHighlightRow);
 
     std::vector<QStandardItem *> whisperRow = this->createRow();
@@ -228,6 +235,8 @@ void HighlightModel::afterInit()
                            HighlightMatchStyle::Outline, {}, false);
     disableChannelScope(whisperRow);
 
+    setBoolItem(whisperRow[Column::PingPopup], pingPopupOn(PING_WHISPER), true,
+                false);
     this->insertCustomRow(whisperRow, HighlightRowIndexes::WhisperRow);
 
     std::vector<QStandardItem *> subRow = this->createRow();
@@ -252,6 +261,7 @@ void HighlightModel::afterInit()
                            HighlightMatchStyle::Outline, {}, false);
     disableChannelScope(subRow);
 
+    setBoolItem(subRow[Column::PingPopup], pingPopupOn(PING_SUB), true, false);
     this->insertCustomRow(subRow, HighlightRowIndexes::SubRow);
 
     std::vector<QStandardItem *> redeemedRow = this->createRow();
@@ -274,6 +284,7 @@ void HighlightModel::afterInit()
                            HighlightMatchStyle::Outline, {}, false);
     disableChannelScope(redeemedRow);
 
+    redeemedRow[Column::PingPopup]->setFlags({});
     this->insertCustomRow(redeemedRow, HighlightRowIndexes::RedeemedRow);
 
     std::vector<QStandardItem *> firstMessageRow = this->createRow();
@@ -298,6 +309,7 @@ void HighlightModel::afterInit()
                            false);
     disableChannelScope(firstMessageRow);
 
+    firstMessageRow[Column::PingPopup]->setFlags({});
     this->insertCustomRow(firstMessageRow,
                           HighlightRowIndexes::FirstMessageRow);
 
@@ -331,6 +343,8 @@ void HighlightModel::afterInit()
                            {}, false);
     disableChannelScope(threadMessageRow);
 
+    setBoolItem(threadMessageRow[Column::PingPopup], pingPopupOn(PING_THREAD),
+                true, false);
     this->insertCustomRow(threadMessageRow,
                           HighlightRowIndexes::ThreadMessageRow);
 
@@ -375,6 +389,7 @@ void HighlightModel::afterInit()
                            false);
     disableChannelScope(automodRow);
 
+    automodRow[Column::PingPopup]->setFlags({});
     this->insertCustomRow(automodRow, HighlightRowIndexes::AutomodRow);
 
     std::vector<QStandardItem *> watchStreakRow = this->createRow();
@@ -397,6 +412,7 @@ void HighlightModel::afterInit()
                            false);
     disableChannelScope(watchStreakRow);
 
+    watchStreakRow[Column::PingPopup]->setFlags({});
     this->insertCustomRow(watchStreakRow, HighlightRowIndexes::WatchStreakRow);
 
     std::vector<QStandardItem *> announcementRow = this->createRow();
@@ -419,6 +435,7 @@ void HighlightModel::afterInit()
                            false);
     disableChannelScope(announcementRow);
 
+    announcementRow[Column::PingPopup]->setFlags({});
     this->insertCustomRow(announcementRow,
                           HighlightRowIndexes::AnnouncementRow);
 
@@ -438,6 +455,7 @@ void HighlightModel::afterInit()
     coloredAnnouncementRow[Column::MatchAppearance]->setFlags(Qt::NoItemFlags);
     disableChannelScope(coloredAnnouncementRow);
 
+    coloredAnnouncementRow[Column::PingPopup]->setFlags({});
     this->insertCustomRow(coloredAnnouncementRow,
                           HighlightRowIndexes::ColoredAnnouncementRow);
 }
@@ -448,6 +466,24 @@ void HighlightModel::customRowSetData(const std::vector<QStandardItem *> &row,
 {
     switch (column)
     {
+        case Column::PingPopup: {
+            if (role != Qt::CheckStateRole)
+            {
+                break;
+            }
+            const char *name =
+                rowIndex == HighlightRowIndexes::SelfHighlightRow ? PING_SELF
+                : rowIndex == HighlightRowIndexes::WhisperRow ? PING_WHISPER
+                : rowIndex == HighlightRowIndexes::SubRow     ? PING_SUB
+                : rowIndex == HighlightRowIndexes::ThreadMessageRow
+                    ? PING_THREAD
+                    : nullptr;
+            if (name != nullptr)
+            {
+                setPingPopup(QString::fromLatin1(name), value.toBool());
+            }
+            break;
+        }
         case Column::Pattern: {
             if (role == Qt::CheckStateRole)
             {

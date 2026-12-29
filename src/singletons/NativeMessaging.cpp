@@ -12,6 +12,7 @@
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "singletons/Paths.hpp"
 #include "singletons/Settings.hpp"
+#include "singletons/WindowManager.hpp"
 #include "util/IpcQueue.hpp"
 #include "util/PostToThread.hpp"
 #include "util/XDGDirectory.hpp"
@@ -422,6 +423,7 @@ void NativeMessagingServer::ReceiverThread::handleSelect(
             if (getApp()->getTwitch()->getWatchingChannel().get() != channel)
             {
                 getApp()->getTwitch()->setWatchingChannel(channel);
+                getApp()->getWindows()->showWatching(channel);
             }
         }
 

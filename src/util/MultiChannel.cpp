@@ -7,6 +7,7 @@
 #include "providers/tiktok/TikTokChatServer.hpp"
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "providers/youtube/YouTubeChatServer.hpp"
+#include "singletons/WindowManager.hpp"
 #include "util/QCompareTransparent.hpp"
 #include "util/QMagicEnum.hpp"
 
@@ -147,33 +148,8 @@ MultiChannel::MultiChannel(std::span<const Spec> channels,
 {
     for (const auto &spec : channels)
     {
-        auto channel = resolveChannel(spec);
-        std::vector<pajlada::Signals::ScopedConnection> connections;
-        connections.emplace_back(channel->messageAppended.connect(
-            [this](const auto &ptr, auto flags) {
-                this->addMessage(ptr, MessageContext::Repost, flags);
-            }));
-        connections.emplace_back(
-            channel->messagesAddedAtStart.connect([this](const auto &msgs) {
-                this->fillInMissingMessages(msgs);
-            }));
-        connections.emplace_back(channel->messageReplaced.connect(
-            [this](size_t idx, const MessagePtr &prev,
-                   const MessagePtr &replaced) {
-                this->replaceMessage(idx, prev, replaced);
-            }));
-        connections.emplace_back(
-            channel->filledInMessages.connect([this](const auto &msgs) {
-                this->fillInMissingMessages(msgs);
-            }));
-        connections.emplace_back(channel->displayNameChanged.connect([this] {
-            this->refreshDisplayName();
-        }));
-        this->channels_.emplace_back(ChildChannel{
-            .platform = spec.platform,
-            .channel = std::move(channel),
-            .connections = std::move(connections),
-        });
+        this->channels_.emplace_back(
+            this->follow(spec.platform, resolveChannel(spec)));
     }
     this->refreshDisplayName();
 
@@ -185,6 +161,126 @@ MultiChannel::MultiChannel(std::span<const Spec> channels,
             snapshots.emplace_back(chan.channel->getMessageSnapshot()));
     }
     this->mergeFrom(snapshotViews);
+}
+
+MultiChannel::ChildChannel MultiChannel::follow(Platform platform,
+                                                ChannelPtr channel)
+{
+    std::vector<pajlada::Signals::ScopedConnection> connections;
+    connections.emplace_back(channel->messageAppended.connect(
+        [this](const auto &ptr, auto flags) {
+            this->addMessage(ptr, MessageContext::Repost, flags);
+        }));
+    connections.emplace_back(
+        channel->messagesAddedAtStart.connect([this](const auto &msgs) {
+            this->fillInMissingMessages(msgs);
+        }));
+    connections.emplace_back(channel->messageReplaced.connect(
+        [this](size_t idx, const MessagePtr &prev,
+               const MessagePtr &replaced) {
+            this->replaceMessage(idx, prev, replaced);
+        }));
+    connections.emplace_back(
+        channel->filledInMessages.connect([this](const auto &msgs) {
+            this->fillInMissingMessages(msgs);
+        }));
+    connections.emplace_back(channel->displayNameChanged.connect([this] {
+        this->refreshDisplayName();
+    }));
+    return {
+        .platform = platform,
+        .channel = std::move(channel),
+        .connections = std::move(connections),
+    };
+}
+
+std::shared_ptr<MultiChannel> MultiChannel::makeEverything(
+    MultiChannelIndicatorMode indicatorMode)
+{
+    auto channel = std::make_shared<MultiChannel>(std::span<const Spec>{},
+                                                  indicatorMode);
+    // While Solrino starts, the other chats are still being opened, so the
+    // first look happens a moment later
+    channel->everythingTimer_ = std::make_unique<QTimer>();
+    QObject::connect(channel->everythingTimer_.get(), &QTimer::timeout,
+                     channel->everythingTimer_.get(),
+                     [self = channel.get()] {
+                         self->syncEverything();
+                     });
+    channel->everythingTimer_->start(1000);
+    channel->refreshDisplayName();
+    return channel;
+}
+
+bool MultiChannel::isEverything() const
+{
+    return this->everythingTimer_ != nullptr;
+}
+
+void MultiChannel::syncEverything()
+{
+    auto *app = tryGetApp();
+    if (app == nullptr || isAppAboutToQuit())
+    {
+        return;
+    }
+    const auto open = app->getWindows()->openChats();
+    const auto platformOf = [](const Channel &channel) {
+        switch (channel.getType())
+        {
+            case Type::Kick:
+                return Platform::Kick;
+            case Type::YouTube:
+                return Platform::YouTube;
+            case Type::TikTok:
+                return Platform::TikTok;
+            default:
+                return Platform::Twitch;
+        }
+    };
+
+    const auto *active = this->activeChannel();
+    const ChannelPtr sendingTo = active ? active->channel : nullptr;
+
+    // A chat only gets here again if it's a different one, so comparing the
+    // channels themselves is enough
+    const auto closed = std::erase_if(this->channels_, [&](const auto &child) {
+        return std::ranges::find(open, child.channel) == open.end();
+    });
+    std::vector<ChannelPtr> added;
+    for (const auto &channel : open)
+    {
+        if (std::ranges::none_of(this->channels_, [&](const auto &child) {
+                return child.channel == channel;
+            }))
+        {
+            this->channels_.emplace_back(
+                this->follow(platformOf(*channel), channel));
+            added.push_back(channel);
+        }
+    }
+    if (closed == 0 && added.empty())
+    {
+        return;
+    }
+
+    // Keep sending to the same chat. If that one was closed, to the first
+    this->activeChannel_ = 0;
+    for (size_t i = 0; i < this->channels_.size(); ++i)
+    {
+        if (this->channels_[i].channel == sendingTo)
+        {
+            this->activeChannel_ = i;
+            break;
+        }
+    }
+    for (const auto &channel : added)
+    {
+        // What was said there before
+        this->fillInMissingMessages(channel->getMessageSnapshot());
+    }
+    // The views reconnect to the chats when this fires
+    this->activeChannelChanged.invoke();
 }
 
 const QString &MultiChannel::getDisplayName() const
@@ -359,6 +455,11 @@ MultiChannelIndicatorMode MultiChannel::indicatorMode() const
 
 void MultiChannel::refreshDisplayName()
 {
+    if (this->isEverything())
+    {
+        this->setComputedName(u"Everything"_s);
+        return;
+    }
     if (this->channels_.empty())
     {
         this->setComputedName(u"empty"_s);

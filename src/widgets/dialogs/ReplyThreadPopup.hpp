@@ -31,8 +31,11 @@ public:
      */
     explicit ReplyThreadPopup(bool closeAutomatically, Split *split);
 
+    /// `target` is the message a reply answers, the first one if it's null
     void setThread(std::shared_ptr<MessageThread> thread,
-                   std::weak_ptr<Channel> channel);
+                   std::weak_ptr<Channel> channel, MessagePtr target = nullptr);
+    /// Answers this message of the thread from now on
+    void setReplyTarget(const MessagePtr &target);
     void showAt(QPoint position);
     void giveFocus(Qt::FocusReason reason);
 
@@ -53,6 +56,7 @@ private:
 
     // The message reply thread
     std::shared_ptr<MessageThread> thread_;
+    MessagePtr replyTarget_;
     // The channel that the reply thread is in
     ChannelPtr channel_;
     // The channel for the `threadView`

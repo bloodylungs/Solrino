@@ -32,6 +32,7 @@
 #include "widgets/OverlayWindow.hpp"
 #include "widgets/splits/Split.hpp"
 #include "widgets/splits/SplitContainer.hpp"
+#include "widgets/splits/SplitInput.hpp"
 #include "widgets/Window.hpp"
 
 #include <pajlada/settings/backup.hpp>
@@ -558,7 +559,7 @@ bool WindowManager::shouldSuppressTabGroupAlerts(const Channel *channel) const
 
                     const auto *multi = dynamic_cast<const MultiChannel *>(
                         displayedChannel.get());
-                    return multi != nullptr &&
+                    return multi != nullptr && !multi->isEverything() &&
                            std::ranges::any_of(
                                multi->channels(), [channel](const auto &child) {
                                    return child.channel.get() == channel;
@@ -680,6 +681,136 @@ void WindowManager::select(Split *split)
     this->selectSplit.invoke(split);
 }
 
+void WindowManager::showWatchingTab()
+{
+    assertInGuiThread();
+    for (auto *window : this->windows())
+    {
+        auto &notebook = window->getNotebook();
+        auto *current = notebook.getSelectedPage();
+        for (int i = 0; i < notebook.getPageCount(); ++i)
+        {
+            auto *page = dynamic_cast<SplitContainer *>(notebook.getPageAt(i));
+            if (page == nullptr)
+            {
+                continue;
+            }
+            const auto splits = page->getSplits();
+            const auto watching =
+                std::ranges::any_of(splits, [](auto *split) {
+                    return split->getIndirectChannel().getType() ==
+                           Channel::Type::TwitchWatching;
+                });
+            if (!watching)
+            {
+                continue;
+            }
+            if (current != page &&
+                (current == nullptr || current->getSelectedSplit() == nullptr ||
+                 current->getSelectedSplit()
+                     ->getInput()
+                     .getInputText()
+                     .trimmed()
+                     .isEmpty()))
+            {
+                // Without taking the keyboard away from the browser
+                notebook.select(page, false);
+            }
+            return;
+        }
+    }
+}
+
+void WindowManager::showWatching(const ChannelPtr &channel)
+{
+    assertInGuiThread();
+    const auto how = getSettings()->solrinoWatching.getValue();
+    if (how == u"tab")
+    {
+        this->showWatchingTab();
+        return;
+    }
+    if (how != u"window" || channel == nullptr || channel->isEmpty())
+    {
+        return;
+    }
+
+    if (this->watchingWindow_ != nullptr)
+    {
+        if (this->watchingSplit_ == nullptr)
+        {
+            // They closed the chat but kept the window for something else
+            this->watchingSplit_ = this->watchingWindow_->getNotebook()
+                                       .addPage(true)
+                                       ->appendNewSplit(false);
+        }
+        else if (!this->watchingSplit_->getInput()
+                      .getInputText()
+                      .trimmed()
+                      .isEmpty())
+        {
+            // What they're writing is meant for the chat they're in
+            return;
+        }
+        this->watchingSplit_->setChannel(channel);
+        return;
+    }
+
+    auto &window = this->createWindow(WindowType::Popup, false);
+    this->watchingWindow_ = &window;
+    this->watchingSplit_ =
+        window.getNotebook().getOrAddSelectedPage()->appendNewSplit(false);
+    this->watchingSplit_->setChannel(channel);
+
+    // Where it was last time, or else right over the main window
+    QRect place = this->getMainWindow().getBounds();
+    const auto saved =
+        getSettings()->solrinoWatchingWindowPlace.getValue().split(u',');
+    if (saved.size() == 4)
+    {
+        const QRect last(saved[0].toInt(), saved[1].toInt(), saved[2].toInt(),
+                         saved[3].toInt());
+        const bool reachable =
+            last.width() >= 200 && last.height() >= 150 &&
+            std::ranges::any_of(QGuiApplication::screens(), [&](auto *screen) {
+                const auto seen = screen->availableGeometry().intersected(last);
+                return seen.width() >= 100 && seen.height() >= 100;
+            });
+        if (reachable)
+        {
+            place = last;
+        }
+    }
+    window.setInitialBounds(place, widgets::BoundsChecking::Off);
+    // The browser keeps the keyboard
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.show();
+    window.raise();
+    window.setAttribute(Qt::WA_ShowWithoutActivating, false);
+}
+
+bool WindowManager::isWatchingWindow(const Window *window) const
+{
+    return window != nullptr && this->watchingWindow_ == window;
+}
+
+void WindowManager::rememberWatchingWindowPlace()
+{
+    if (this->watchingWindow_ == nullptr ||
+        this->watchingWindow_->isMinimized() ||
+        this->watchingWindow_->isMaximized())
+    {
+        return;
+    }
+    const auto place = this->watchingWindow_->getBounds();
+    getSettings()->solrinoWatchingWindowPlace.setValue(
+        QStringLiteral("%1,%2,%3,%4")
+            .arg(place.x())
+            .arg(place.y())
+            .arg(place.width())
+            .arg(place.height()));
+}
+
 void WindowManager::select(SplitContainer *container)
 {
     this->selectSplitContainer.invoke(container);
@@ -755,7 +886,8 @@ void WindowManager::openChannelOrMessageFromTray(const QString &channelName,
                 };
                 bool found = matches(split->getChannel());
                 if (auto *multi =
-                        dynamic_cast<MultiChannel *>(split->getChannel().get()))
+                        dynamic_cast<MultiChannel *>(split->getChannel().get());
+                    multi != nullptr && !multi->isEverything())
                 {
                     const auto &children = multi->channels();
                     for (size_t index = 0; index < children.size(); ++index)
@@ -1022,8 +1154,14 @@ void WindowManager::save()
 
     // "serialize"
     QJsonArray windowArr;
+    this->rememberWatchingWindowPlace();
     for (Window *window : this->windows_)
     {
+        if (this->isWatchingWindow(window))
+        {
+            // It comes back with the next stream
+            continue;
+        }
         QJsonObject windowObj;
 
         // window type
@@ -1192,6 +1330,54 @@ void WindowManager::toggleAllOverlayInertia()
     }
 }
 
+std::vector<ChannelPtr> WindowManager::openChats() const
+{
+    assertInGuiThread();
+    std::vector<ChannelPtr> open;
+    const auto add = [&open](const ChannelPtr &channel) {
+        if (channel == nullptr || channel->isEmpty() ||
+            channel->getName().isEmpty())
+        {
+            return;
+        }
+        const auto type = channel->getType();
+        if (type != Channel::Type::Twitch && type != Channel::Type::Kick &&
+            type != Channel::Type::YouTube && type != Channel::Type::TikTok)
+        {
+            return;
+        }
+        // The same chat can be open twice, or once more without an account
+        if (std::ranges::none_of(open, [&](const auto &other) {
+                return other == channel ||
+                       (other->getType() == type &&
+                        other->getName() == channel->getName());
+            }))
+        {
+            open.push_back(channel);
+        }
+    };
+    for (auto *window : this->windows_)
+    {
+        window->getNotebook().forEachSplit([&add](Split *split) {
+            const auto channel = split->getChannel();
+            if (const auto *multi =
+                    dynamic_cast<const MultiChannel *>(channel.get()))
+            {
+                if (!multi->isEverything())
+                {
+                    for (const auto &child : multi->channels())
+                    {
+                        add(child.channel);
+                    }
+                }
+                return;
+            }
+            add(channel);
+        });
+    }
+    return open;
+}
+
 std::set<QString> WindowManager::getVisibleChannelNames() const
 {
     std::set<QString> visible;
@@ -1207,7 +1393,8 @@ std::set<QString> WindowManager::getVisibleChannelNames() const
         {
             const auto channel = split->getChannel();
             if (const auto *multi =
-                    dynamic_cast<const MultiChannel *>(channel.get()))
+                    dynamic_cast<const MultiChannel *>(channel.get());
+                multi != nullptr && !multi->isEverything())
             {
                 for (const auto &child : multi->channels())
                 {
@@ -1376,9 +1563,16 @@ void WindowManager::encodeChannel(IndirectChannel channel, QJsonObject &obj)
             if (mc)
             {
                 QJsonArray children;
-                for (const auto &child : mc->channels())
+                if (mc->isEverything())
                 {
-                    children.append(child.descriptor().toJson());
+                    obj.insert("everything", true);
+                }
+                else
+                {
+                    for (const auto &child : mc->channels())
+                    {
+                        children.append(child.descriptor().toJson());
+                    }
                 }
                 obj.insert("children", children);
                 obj.insert("indicatorMode",

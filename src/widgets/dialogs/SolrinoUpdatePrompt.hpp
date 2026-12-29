@@ -26,7 +26,7 @@ public:
     enum class Choice { UpdateNow, UpdateLater, RemindLater, Skip };
 
     /// One line of the update log: kind is "new", "fixed", "removed" or
-    /// anything else (shown as "Changed")
+    /// anything else (shown as "Improved")
     struct Change {
         QString kind;
         QString title;

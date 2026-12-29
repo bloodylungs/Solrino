@@ -10,6 +10,7 @@
 #include "messages/MessageBuilder.hpp"
 #include "messages/MessageElement.hpp"
 #include "messages/MessageSimilarity.hpp"
+#include "messages/MessageThread.hpp"
 #include "providers/moltorino/SolrinoWrapped.hpp"
 #include "singletons/Logging.hpp"
 #include "singletons/Settings.hpp"
@@ -41,6 +42,77 @@ struct RecursionGuard {
 }
 
 namespace chatterino {
+
+namespace {
+
+void keepInThread(const MessagePtr &old, const MessagePtr &replacement)
+{
+    if (old != nullptr && old != replacement && old->replyThread != nullptr &&
+        old->replyThread == replacement->replyThread)
+    {
+        old->replyThread->replaceInThread(old, replacement);
+    }
+}
+
+/// Finds messages that are in a chat already. Usually by their ID. The same
+/// message can come from two places with different IDs though, and bans have
+/// none, so what was said, by whom and when counts too.
+class AlreadyShown
+{
+public:
+    explicit AlreadyShown(const std::vector<MessagePtr> &messages)
+    {
+        this->ids_.reserve(messages.size());
+        for (const auto &message : messages)
+        {
+            if (!message->id.isEmpty())
+            {
+                this->ids_.insert(message->id);
+            }
+            if (message->serverReceivedTime.isValid() &&
+                !message->messageText.isEmpty())
+            {
+                this->said_[keyOf(*message)].push_back(
+                    message->serverReceivedTime.toMSecsSinceEpoch());
+            }
+        }
+    }
+
+    bool has(const Message &message) const
+    {
+        if (!message.id.isEmpty() && this->ids_.contains(message.id))
+        {
+            return true;
+        }
+        if (!message.serverReceivedTime.isValid() ||
+            message.messageText.isEmpty())
+        {
+            return false;
+        }
+        const auto found = this->said_.find(keyOf(message));
+        if (found == this->said_.end())
+        {
+            return false;
+        }
+        // A ban's time is when it arrived, so that can differ a bit more
+        const qint64 apart = message.id.isEmpty() ? 3000 : 1000;
+        const auto at = message.serverReceivedTime.toMSecsSinceEpoch();
+        return std::ranges::any_of(found->second, [&](qint64 other) {
+            return std::abs(other - at) <= apart;
+        });
+    }
+
+private:
+    static QString keyOf(const Message &message)
+    {
+        return message.loginName.toLower() + u'\n' + message.messageText;
+    }
+
+    std::unordered_set<QString> ids_;
+    std::unordered_map<QString, std::vector<qint64>> said_;
+};
+
+}  // namespace
 
 //
 // Channel
@@ -272,8 +344,16 @@ void Channel::addMessagesAtStart(const std::vector<MessagePtr> &_messages)
         msg->freeze();
     }
 
-    std::vector<MessagePtr> addedMessages =
-        this->messages_.pushFront(_messages);
+    // Messages can arrive while the history is still loading, and are in it too
+    const AlreadyShown shown(this->getMessageSnapshot());
+    std::vector<MessagePtr> wanted;
+    wanted.reserve(_messages.size());
+    std::ranges::copy_if(_messages, std::back_inserter(wanted),
+                         [&shown](const auto &msg) {
+                             return !shown.has(*msg);
+                         });
+
+    std::vector<MessagePtr> addedMessages = this->messages_.pushFront(wanted);
 
     if (addedMessages.size() != 0)
     {
@@ -311,22 +391,13 @@ void Channel::fillInMissingMessages(const std::vector<MessagePtr> &messages)
             return;
         }
 
-        std::unordered_set<QString> existingMessageIds;
-        existingMessageIds.reserve(snapshot.size());
-        // First, collect the ids of every message already present in the channel
-        for (const auto &msg : snapshot)
-        {
-            if (!msg->flags.has(MessageFlag::System) && !msg->id.isEmpty())
-            {
-                existingMessageIds.insert(msg->id);
-            }
-        }
+        const AlreadyShown shown(snapshot);
 
         std::vector<MessagePtr> missing;
         missing.reserve(messages.size());
         for (const auto &msg : messages)
         {
-            if (existingMessageIds.count(msg->id) == 0)
+            if (!shown.has(*msg))
             {
                 missing.push_back(msg);
             }
@@ -388,6 +459,7 @@ void Channel::replaceMessage(const MessagePtr &message,
 
     if (index >= 0)
     {
+        keepInThread(message, replacement);
         this->messageReplaced.invoke((size_t)index, message, replacement);
     }
 }
@@ -405,6 +477,7 @@ void Channel::replaceMessage(size_t index, const MessagePtr &replacement)
     MessagePtr prev;
     if (this->messages_.replaceItem(index, replacement, &prev))
     {
+        keepInThread(prev, replacement);
         this->messageReplaced.invoke(index, prev, replacement);
     }
 }
@@ -423,6 +496,7 @@ bool Channel::replaceMessage(size_t hint, const MessagePtr &message,
     auto index = this->messages_.replaceItem(hint, message, replacement);
     if (index >= 0)
     {
+        keepInThread(message, replacement);
         this->messageReplaced.invoke(static_cast<size_t>(index), message,
                                     replacement);
         return true;

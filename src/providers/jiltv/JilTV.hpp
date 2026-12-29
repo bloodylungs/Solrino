@@ -38,6 +38,8 @@ public:
     static JilTV &instance();
 
     void start();
+    /// The list of cosmetics, and what everyone wears, are asked for again
+    void reload();
 
     /// Someone's badge arrived or changed
     pajlada::Signals::NoArgSignal badgesUpdated;

@@ -1221,6 +1221,20 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         "Download for Google Chrome and similar browsers."));
     layout.addDescription(
         formatRichNamedLink(FIREFOX_EXTENSION_LINK, "Download for Firefox"));
+    SettingWidget::dropdown("When I open a stream in my browser",
+                            s.solrinoWatching,
+                            {{"Do nothing", ""},
+                             {"Show its chat in its own window", "window"},
+                             {"Go to my /watching tab", "tab"}})
+        ->addKeywords({"watching", "browser", "extension", "tab", "follow",
+                       "popup", "live"})
+        ->setTooltip("Needs the browser extension.\n\nIts own window: only "
+                     "the chat of the stream you're watching, and it follows "
+                     "you to the next stream. Your other window and all your "
+                     "tabs stay as they are.\n\n/watching tab: only if one of "
+                     "your tabs has a /watching split.\n\nBoth stay where "
+                     "they are while you're writing a message.")
+        ->addTo(layout);
 
 #ifdef Q_OS_WIN
     layout.addDescription("Chatterino only attaches to known browsers to avoid "
@@ -1515,6 +1529,44 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->addKeywords({"chatty"})
         ->setTooltip("Badges from Chatty. Solrino only reads Chatty's public "
                      "badge list; nothing is sent to it.")
+        ->addTo(layout);
+    const std::array<std::pair<QString, BoolSetting *>, 13> otherApps{{
+        {QStringLiteral("Satorino"), &s.showBadgesSatorino},
+        {QStringLiteral("Moddex"), &s.showBadgesModdex},
+        {QStringLiteral("PolandBOT"), &s.showBadgesPolandBot},
+        {QStringLiteral("Pears"), &s.showBadgesPears},
+        {QStringLiteral("UChat and YAUTC"), &s.showBadgesUChat},
+        {QStringLiteral("BChat"), &s.showBadgesBChat},
+        {QStringLiteral("Enhancer"), &s.showBadgesEnhancer},
+        {QStringLiteral("7Overlay"), &s.showBadgesSevenOverlay},
+        {QStringLiteral("FolhinhaBot"), &s.showBadgesFolhinha},
+        {QStringLiteral("TurtegBot"), &s.showBadgesTurteg},
+        {QStringLiteral("Betterino"), &s.showBadgesBetterino},
+        {QStringLiteral("Twir"), &s.showBadgesTwir},
+        {QStringLiteral("cyex"), &s.showBadgesCyex},
+    }};
+    for (const auto &[name, setting] : otherApps)
+    {
+        SettingWidget::checkbox(name, *setting)
+            ->addKeywords({name.toLower()})
+            ->setTooltip(QStringLiteral("Badges from %1. Solrino only reads "
+                                        "the list of who has one; it doesn't "
+                                        "send who's chatting.")
+                             .arg(name))
+            ->addTo(layout);
+    }
+    SettingWidget::checkbox("cyex.tv", s.showBadgesCyexTv)
+        ->addKeywords({"cyex"})
+        ->setTooltip("Badges from cyex.tv. It has no list, so Solrino asks it "
+                     "about the people chatting in your open channels. Nothing "
+                     "is sent while this is off.")
+        ->addTo(layout);
+    SettingWidget::checkbox("EloWard (League of Legends ranks)",
+                            s.showBadgesEloWard)
+        ->addKeywords({"eloward", "lol", "league", "rank"})
+        ->setTooltip("Shows people's League of Legends rank. Solrino only asks "
+                     "EloWard about people chatting in League of Legends "
+                     "streams. Nothing is sent while this is off.")
         ->addTo(layout);
 
     SettingWidget::checkbox("BadgeHQ", s.showBadgesBadgeHQ)

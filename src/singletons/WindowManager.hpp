@@ -9,6 +9,7 @@
 #include "widgets/splits/SplitContainer.hpp"
 
 #include <pajlada/settings/settinglistener.hpp>
+#include <QPointer>
 #include <QObject>
 #include <QJsonArray>
 #include <QPoint>
@@ -132,6 +133,10 @@ public:
     void toggleAllOverlayInertia();
 
     std::set<QString> getVisibleChannelNames() const;
+
+    /// Every Twitch, Kick, YouTube and TikTok chat in any tab or popup, once
+    /// each, also those inside a Multi chat
+    std::vector<ChannelPtr> openChats() const;
     bool shouldSuppressTabGroupAlerts(const Channel *channel) const;
     /// Whether a split in any window shows this Twitch channel
     bool isTwitchChannelOpen(const QString &login) const;
@@ -140,6 +145,16 @@ public:
     /// then saves the layout
     void setAllTabGroupsOpenMenuOnClick(bool openMenu);
     std::span<Window *const> windows() const;
+
+    /// Goes to the tab with the /watching split, if there is one. Leaves you
+    /// where you are while you're writing a message.
+    void showWatchingTab();
+    /// The browser opened another stream. Does what the setting says.
+    void showWatching(const ChannelPtr &channel);
+    /// The window that shows the chat of the stream in the browser. It isn't
+    /// part of the saved layout.
+    bool isWatchingWindow(const Window *window) const;
+    void rememberWatchingWindowPlace();
 
     pajlada::Signals::NoArgSignal gifRepaintRequested;
     pajlada::Signals::NoArgSignal twitchGifRepaintRequested;
@@ -176,6 +191,8 @@ private:
 
     std::vector<Window *> windows_;
     std::vector<Window *> trayHiddenWindows_;
+    QPointer<Window> watchingWindow_;
+    QPointer<Split> watchingSplit_;
 
     std::unique_ptr<FramelessEmbedWindow> framelessEmbedWindow_;
 #ifndef Q_OS_MACOS

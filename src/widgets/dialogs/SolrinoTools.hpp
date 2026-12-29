@@ -31,11 +31,10 @@ void showSavedMessages(QWidget *parent);
 /// Quick phrases: saved text sent to the channel you are using.
 void showQuickPhrases(Split *split);
 
-/// Shares your Twitch watch streak in the channel, with an optional message.
-/// With askForMessage, a small box asks for the message first.
-void shareWatchStreak(Split *split, const QString &message = {},
-                      bool askForMessage = true);
-void shareWatchStreakIn(const ChannelPtr &channel, const QString &message);
+/// A small window to cheer in a Twitch chat. Nothing is sent until its button
+/// is clicked, which says how many bits it spends.
+void showCheer(const ChannelPtr &channel, int amount = 100,
+               const QString &message = {});
 
 /// Someone raided this channel. For mods and the broadcaster, with the
 /// setting on, sends the shoutout command after a short wait, unless someone

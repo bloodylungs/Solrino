@@ -76,6 +76,8 @@ struct SplitDescriptor {
 
     MultiChannelIndicatorMode mcIndicator = MultiChannelIndicatorMode::None;
     uint32_t mcIndex = 0;
+    /// The Multi chat that follows every open chat
+    bool mcEverything = false;
 
     static void loadFromJSON(SplitDescriptor &descriptor,
                              const QJsonObject &root, const QJsonObject &data);

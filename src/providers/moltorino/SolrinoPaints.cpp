@@ -2521,6 +2521,49 @@ std::vector<std::shared_ptr<SolrinoPaint>> buildCatalog()
         .shadows = {shade(0, 0, 0)},
         .image = u":/paints/bah.gif"_s,
     });
+    // Made for one person each. A thin dark edge keeps the letters apart from
+    // their glow, and readable on light themes.
+    const auto outline = glow("#000000", 1.4F);
+    styles.push_back({
+        .id = u"weapns"_s,
+        .name = u"weapns"_s,
+        .description = u"Snow over swirling magenta. Made for weapns."_s,
+        .animated = true,
+        .shadows = {outline, glow("#8cd400ff", 4)},
+        .image = u":/paints/weapns.webp"_s,
+        .fillName = true,
+        .onlyFor = u"803386917"_s,
+    });
+    styles.push_back({
+        .id = u"flowttzy"_s,
+        .name = u"Flowttzy"_s,
+        .description = u"White frost over deep purple. Made for Flowttzy."_s,
+        .animated = true,
+        .shadows = {outline, glow("#8c5a00e6", 4)},
+        .image = u":/paints/flowttzy.webp"_s,
+        .fillName = true,
+        .onlyFor = u"199351672"_s,
+    });
+    styles.push_back({
+        .id = u"kenny6x"_s,
+        .name = u"Kenny6x"_s,
+        .description = u"Hot pink, white and light blue. Made for Kenny6x."_s,
+        .animated = true,
+        .shadows = {outline, glow("#8cf2065e", 4)},
+        .image = u":/paints/kenny6x.webp"_s,
+        .fillName = true,
+        .onlyFor = u"872265717"_s,
+    });
+    styles.push_back({
+        .id = u"skill_issue101"_s,
+        .name = u"skill_issue101_"_s,
+        .description = u"Tall Hellfire flames. Made for skill_issue101_."_s,
+        .animated = true,
+        .shadows = {outline, glow("#8ce31616", 4)},
+        .image = u":/paints/skill_issue101.webp"_s,
+        .fillName = true,
+        .onlyFor = u"1276765030"_s,
+    });
 
     std::vector<std::shared_ptr<SolrinoPaint>> catalog;
     for (auto &style : styles)
@@ -2542,6 +2585,12 @@ QString bareId(QStringView id)
 }  // namespace
 
 // ------------------------------------------------------------- SolrinoPaint
+
+bool SolrinoPaint::Style::canBeWornBy(const QString &userId) const
+{
+    // The badge server checks this too
+    return this->onlyFor.isEmpty() || this->onlyFor == userId;
+}
 
 SolrinoPaint::SolrinoPaint(Style style)
     : Paint(style.name, QString(SolrinoPaints::ID_PREFIX) + style.id)
@@ -2600,9 +2649,13 @@ const QImage *SolrinoPaint::currentFrame() const
     return &it->first;
 }
 
-bool SolrinoPaint::thickLetters() const
+qreal SolrinoPaint::extraLetterWidth() const
 {
-    return !this->style_.image.isEmpty();
+    if (this->style_.image.isEmpty())
+    {
+        return 0;
+    }
+    return this->style_.fillName ? 0.25 : 0.6;
 }
 
 QBrush SolrinoPaint::asBrush(QColor userColor, QRectF rect) const
@@ -2620,9 +2673,18 @@ QBrush SolrinoPaint::asBrush(QColor userColor, QRectF rect) const
             return {userColor};
         }
         // Twice the size it's drawn at, so it stays sharp on scaled screens
-        const auto scaled =
-            frame->scaled((rect.size() * 2).toSize().expandedTo({1, 1}),
-                          Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        const auto size = (rect.size() * 2).toSize().expandedTo({1, 1});
+        auto scaled = frame->scaled(size,
+                                    this->style_.fillName
+                                        ? Qt::KeepAspectRatioByExpanding
+                                        : Qt::IgnoreAspectRatio,
+                                    Qt::SmoothTransformation);
+        if (scaled.size() != size)
+        {
+            scaled = scaled.copy((scaled.width() - size.width()) / 2,
+                                 (scaled.height() - size.height()) / 2,
+                                 size.width(), size.height());
+        }
         QBrush brush(scaled);
         QTransform fit;
         fit.translate(rect.left(), rect.top());
@@ -2750,6 +2812,13 @@ std::shared_ptr<SolrinoPaint> SolrinoPaints::forLogin(const QString &login) cons
     return nullptr;
 }
 
+bool SolrinoPaints::prefersJilTV(const QString &login) const
+{
+    return !login.isEmpty() &&
+           this->anyWorn_.load(std::memory_order_relaxed) &&
+           this->ownPaint(login) == SHOW_JILTV;
+}
+
 QString SolrinoPaints::ownPaint(const QString &login) const
 {
     std::shared_lock lock(this->mutex_);
@@ -2763,18 +2832,64 @@ QString SolrinoPaints::ownPaint(const QString &login) const
     return server == this->serverPaints_.end() ? QString() : server->second;
 }
 
+std::shared_ptr<SolrinoPaint> SolrinoPaints::pickedPaint(
+    const QString &login) const
+{
+    if (auto shown = this->byId(this->ownPaint(login)))
+    {
+        return shown;
+    }
+    const auto key = login.toLower();
+    std::shared_lock lock(this->mutex_);
+    if (this->ownPaints_.contains(key))
+    {
+        // One of the accounts on this device
+        const auto saved = getSettings()->solrinoLastPaint.getValue();
+        const auto all = QJsonDocument::fromJson(saved.toUtf8());
+        // Before it was kept for each account, it was a single paint
+        return this->byId(all.isObject() ? all.object()[key].toString()
+                                         : saved);
+    }
+    const auto server = this->serverPicked_.find(key);
+    return server == this->serverPicked_.end() ? nullptr
+                                               : this->byId(server->second);
+}
+
+void SolrinoPaints::setPickedPaint(const QString &login, const QString &paintId)
+{
+    auto all = QJsonDocument::fromJson(
+                   getSettings()->solrinoLastPaint.getValue().toUtf8())
+                   .object();
+    all.insert(login.toLower(), bareId(paintId));
+    getSettings()->solrinoLastPaint = QString::fromUtf8(
+        QJsonDocument(all).toJson(QJsonDocument::Compact));
+    getSettings()->requestSave();
+}
+
 void SolrinoPaints::setOwnPaint(const QString &login, const QString &userId,
                                 const QString &oauthToken,
                                 const QString &paintId, QObject *caller,
                                 std::function<void(bool)> done)
 {
-    const auto bare = this->byId(paintId) ? bareId(paintId) : QString();
+    const auto paint = this->byId(paintId);
+    if (paint != nullptr && !paint->style().canBeWornBy(userId))
+    {
+        if (done)
+        {
+            done(false);
+        }
+        return;
+    }
+    const auto bare = paint != nullptr || bareId(paintId) == SHOW_JILTV
+                          ? bareId(paintId)
+                          : QString();
     {
         std::unique_lock lock(this->mutex_);
         this->ownPaints_.insert_or_assign(login.toLower(), bare);
         this->refreshAnyWorn();
     }
     this->saveOwnPaints();
+    const auto picked = this->pickedPaint(login);
 
     if (userId.isEmpty() || oauthToken.isEmpty())
     {
@@ -2788,7 +2903,9 @@ void SolrinoPaints::setOwnPaint(const QString &login, const QString &userId,
     // Twitch confirms who this is, so nobody can change someone else's paint
     NetworkRequest(PAINT_ENDPOINT, NetworkRequestType::Put)
         .header("Authorization", ("OAuth " + oauthToken).toUtf8())
-        .json(QJsonObject{{"userId", userId}, {"paint", bare}})
+        .json(QJsonObject{{"userId", userId},
+                          {"paint", bare},
+                          {"pickedPaint", picked ? picked->style().id : QString()}})
         .timeout(10000)
         .maximumResponseSize(64 * 1024)
         .caller(caller)
@@ -2812,12 +2929,20 @@ void SolrinoPaints::setOwnPaint(const QString &login, const QString &userId,
 void SolrinoPaints::applyServerUsers(const QJsonObject &users)
 {
     std::unordered_map<QString, QString> paints;
+    std::unordered_map<QString, QString> picked;
     for (auto it = users.constBegin(); it != users.constEnd(); ++it)
     {
         const auto user = it.value().toObject();
         const auto login = user.value("login").toString().trimmed().toLower();
+        if (const auto kept = this->byId(user.value("pickedPaint").toString());
+            kept != nullptr && !login.isEmpty())
+        {
+            picked.insert_or_assign(login, kept->style().id);
+        }
         const auto paint = bareId(user.value("paint").toString());
-        if (login.isEmpty() || paint.isEmpty() || !this->byId(paint))
+        const auto known = this->byId(paint);
+        // The badge server only lists paints people are allowed to wear
+        if (login.isEmpty() || (known == nullptr && paint != SHOW_JILTV))
         {
             continue;
         }
@@ -2826,6 +2951,7 @@ void SolrinoPaints::applyServerUsers(const QJsonObject &users)
 
     std::unique_lock lock(this->mutex_);
     this->serverPaints_ = std::move(paints);
+    this->serverPicked_ = std::move(picked);
     this->refreshAnyWorn();
 }
 
@@ -2855,6 +2981,7 @@ void SolrinoPaints::saveOwnPaints() const
     }
     getSettings()->solrinoOwnPaints.setValue(
         QString::fromUtf8(QJsonDocument(saved).toJson(QJsonDocument::Compact)));
+    getSettings()->requestSave();
 }
 
 }  // namespace chatterino
@@ -2876,6 +3003,10 @@ QByteArray exportSolrinoPaintsJson()
     for (const auto &paint : buildCatalog())
     {
         const auto &style = paint->style();
+        if (!style.onlyFor.isEmpty())
+        {
+            continue;
+        }
         QJsonObject out{
             {"id", style.id},
             {"name", style.name},

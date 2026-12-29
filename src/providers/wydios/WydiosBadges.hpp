@@ -25,6 +25,12 @@ class WydiosBadges final : public QObject
 {
 public:
     void initialize();
+    /// Everyone is asked about again when they're next seen
+    void reload()
+    {
+        std::unique_lock lock(this->mutex_);
+        this->fetchedAt_.clear();
+    }
 
     // Returns cached badges and starts a request if the cache is stale.
     std::vector<std::shared_ptr<const Emote>> getBadges(

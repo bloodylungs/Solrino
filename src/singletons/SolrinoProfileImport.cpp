@@ -69,6 +69,96 @@ bool hasTwitchAccount(const QJsonObject &settings)
 
 }  // namespace
 
+QStringList importThemes(const QString &oldThemesDir,
+                         const QString &newThemesDir)
+{
+    const QDir from(QDir::cleanPath(oldThemesDir));
+    const QDir to(QDir::cleanPath(newThemesDir));
+    if (!from.exists() || from == to || !QDir().mkpath(to.absolutePath()))
+    {
+        return {};
+    }
+
+    // Backgrounds, named after what's in them, so the same name is the same one
+    const auto wallpapers = QStringLiteral("Wallpapers");
+    const QDir oldPictures(from.filePath(wallpapers));
+    if (oldPictures.exists() && to.mkpath(wallpapers))
+    {
+        for (const auto &picture :
+             oldPictures.entryInfoList(QDir::Files | QDir::NoSymLinks))
+        {
+            const auto target =
+                to.filePath(wallpapers + u'/' + picture.fileName());
+            if (!QFileInfo::exists(target))
+            {
+                QFile::copy(picture.absoluteFilePath(), target);
+            }
+        }
+    }
+
+    QStringList copied;
+    const auto files =
+        from.entryInfoList({QStringLiteral("*.json")},
+                           QDir::Files | QDir::NoSymLinks, QDir::Name);
+    for (const auto &info : files)
+    {
+        QFile file(info.absoluteFilePath());
+        if (info.size() > 2 * 1024 * 1024 || !file.open(QIODevice::ReadOnly))
+        {
+            continue;
+        }
+        auto bytes = file.readAll();
+        // Only themes: other apps keep other things here too
+        if (!QJsonDocument::fromJson(bytes)
+                 .object()
+                 .value(QStringLiteral("colors"))
+                 .isObject())
+        {
+            continue;
+        }
+        // The background is written down with its whole path
+        bytes.replace(from.absolutePath().toUtf8() + '/',
+                      to.absolutePath().toUtf8() + '/');
+        const auto target = to.filePath(info.fileName());
+        if (QFileInfo::exists(target))
+        {
+            continue;
+        }
+        QSaveFile output(target);
+        if (output.open(QIODevice::WriteOnly) &&
+            output.write(bytes) == bytes.size() && output.commit())
+        {
+            copied.append(info.fileName());
+        }
+    }
+    return copied;
+}
+
+QStringList otherThemeFolders(const QString &ownRootDir)
+{
+    const QDir own(ownRootDir);
+    QDir apps(own);
+    if (!apps.cdUp())
+    {
+        return {};
+    }
+    QStringList found;
+    for (const auto &app :
+         apps.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))
+    {
+        const QDir root(app.absoluteFilePath());
+        const QDir themes(root.filePath(QStringLiteral("Themes")));
+        if (root != own && themes.exists() &&
+            QFileInfo::exists(
+                root.filePath(QStringLiteral("Settings/settings.json"))) &&
+            !themes.entryList({QStringLiteral("*.json")}, QDir::Files).isEmpty())
+        {
+            found.append(themes.absolutePath());
+        }
+    }
+    return found;
+}
+
 bool importOldProfileOnce(const QString &oldSettingsDir,
                           const QString &newSettingsDir)
 {
@@ -99,10 +189,23 @@ bool importOldProfileOnce(const QString &oldSettingsDir,
                  QStringLiteral("currentVersion"));
     markAccountsImported(settings);
 
-    // Lets Solrino's default theme apply on first launch, and starts on the
-    // basic layout until the person picks another.
+    // Themes they made or added come along. If they used one of the other app's
+    // own themes, Solrino's default applies. Starts on the basic layout until
+    // the person picks another.
+    const auto themes =
+        importThemes(QDir(oldDir.filePath(QStringLiteral("../Themes")))
+                         .absolutePath(),
+                     QDir(newDir.filePath(QStringLiteral("../Themes")))
+                         .absolutePath());
     auto appearance = settings.value(QStringLiteral("appearance")).toObject();
-    appearance.remove(QStringLiteral("theme"));
+    const auto usedTheme = appearance.value(QStringLiteral("theme"))
+                               .toObject()
+                               .value(QStringLiteral("name"))
+                               .toString();
+    if (!themes.contains(usedTheme))
+    {
+        appearance.remove(QStringLiteral("theme"));
+    }
     appearance.remove(QStringLiteral("tabDirection"));
     appearance.remove(QStringLiteral("tabVisibility"));
     settings.insert(QStringLiteral("appearance"), appearance);

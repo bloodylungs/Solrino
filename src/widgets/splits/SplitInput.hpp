@@ -26,6 +26,7 @@
 #endif
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <memory>
 #include <vector>
 
@@ -70,6 +71,9 @@ public:
     void focusEditor(Qt::FocusReason reason);
 
     void setReply(MessagePtr target, std::weak_ptr<Channel> channel);
+    /// In a multichat, types on this chat's platform until the reply is sent or
+    /// cancelled, so its emotes and limits are the right ones
+    void replyOnPlatformOf(const ChannelPtr &channel);
     void setPlaceholderText(const QString &text);
 
     /**
@@ -284,6 +288,8 @@ protected:
 
     MessagePtr replyTarget_ = nullptr;
     std::weak_ptr<Channel> replyChannel_;
+    /// The multichat platform that was picked before the reply
+    std::optional<size_t> platformBeforeReply_;
     bool enableInlineReplying_;
 
     pajlada::Signals::SignalHolder managedConnections_;

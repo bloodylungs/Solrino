@@ -19,6 +19,11 @@ public:
     static StreamNookBadges &instance();
 
     void start();
+    /// Asks for the list again now, for "Reload badges and paints"
+    void reload()
+    {
+        this->request();
+    }
 
     /// The badge this person shows on StreamNook, or nullptr.
     std::shared_ptr<const Emote> getBadge(const QString &userId) const;

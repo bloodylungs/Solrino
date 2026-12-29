@@ -15,14 +15,36 @@ namespace chatterino {
 
 struct Emote;
 
-/// Badges of other chat apps that publish one list of who has which badge:
-/// Limerino, Chatsen, DankChat and Chatty. Only read: nothing is sent but the
-/// request for the list itself, and nothing at all for an app that's off.
+/// Badges of other chat apps and bots. Most publish one list of who has which
+/// badge. Those are only read: nothing is sent but the request for the list.
+/// cyex.tv and EloWard have no list, so they're asked about the people chatting
+/// (EloWard only in League of Legends streams). Nothing at all is sent for an
+/// app that's off.
 class ForkBadges final : public QObject
 {
 public:
-    enum class App { Limerino, Chatsen, DankChat, Chatty };
-    static constexpr size_t APP_COUNT = 4;
+    enum class App {
+        Limerino,
+        Chatsen,
+        /// Chatsen's older list, for people who aren't on the newer one
+        ChatsenOld,
+        DankChat,
+        Chatty,
+        Satorino,
+        Moddex,
+        PolandBot,
+        Pears,
+        UChat,
+        BChat,
+        Enhancer,
+        SevenOverlay,
+        Folhinha,
+        Turteg,
+        Betterino,
+        Twir,
+        CyexDeck,
+    };
+    static constexpr size_t APP_COUNT = 18;
 
     struct Badge {
         /// The app's place in the badge order, like "li"
@@ -33,6 +55,8 @@ public:
     static ForkBadges &instance();
 
     void start();
+    /// Asks every app again now, for "Reload badges and paints"
+    void reload();
 
     pajlada::Signals::NoArgSignal badgesUpdated;
 
@@ -40,6 +64,9 @@ public:
     /// people by login, the others by user ID.
     std::vector<Badge> getBadges(const QString &userId,
                                  const QString &login) const;
+
+    /// Someone wrote in a League of Legends stream: finds their rank
+    void askRank(const QString &login);
 
     /// The place in the badge order of a badge from here, or an empty string
     static QString keyOf(const Emote &emote);
@@ -52,6 +79,7 @@ private:
     ForkBadges() = default;
 
     void request(App app);
+    void received(App app, const QByteArray &data);
 
     std::array<QByteArray, APP_COUNT> lastPayloads_;
     mutable std::shared_mutex mutex_;

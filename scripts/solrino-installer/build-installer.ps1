@@ -135,9 +135,19 @@ $manifest = [ordered]@{ version = $version; sha256 = (Get-FileHash $output -Algo
 # the rest as detail. Older copies ignore this and show the notes.
 if ($NotesFile) {
     $changes = @()
+    # Under a "## New", "## Improved", "## Fixed" or "## Removed" heading, lines
+    # are "- **Title:** detail" and don't need the word in front
+    $section = ''
     foreach ($line in Get-Content $NotesFile -Encoding UTF8) {
+        if ($line -match '^#+\s+(\w+)') { $section = $Matches[1].ToLower(); continue }
         if ($line -notmatch '^\s*[-*]\s+(.+)$') { continue }
         $text = $Matches[1].Trim()
+        if ($section -and $text -match '^\*\*(.+?):?\*\*\s*(.*)$') {
+            $title = $Matches[1]; $detail = $Matches[2]
+            $kind = if ($section -in 'new', 'fixed', 'removed') { $section } else { 'changed' }
+            $changes += [ordered]@{ kind = $kind; title = $title; detail = $detail }
+            continue
+        }
         $kind = 'changed'
         if ($text -match '^(New|Added|Add)\b') { $kind = 'new' }
         elseif ($text -match '^(Fixed|Fix)\b') { $kind = 'fixed' }

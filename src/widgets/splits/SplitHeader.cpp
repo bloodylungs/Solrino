@@ -34,6 +34,7 @@
 #include "providers/youtube/YouTubeChannel.hpp"
 #include "singletons/Fonts.hpp"
 #include "singletons/Settings.hpp"
+#include "singletons/SolrinoBadgeRefresh.hpp"
 #include "singletons/StreamerMode.hpp"
 #include "singletons/Theme.hpp"
 #include "singletons/WindowManager.hpp"
@@ -1120,32 +1121,14 @@ std::unique_ptr<QMenu> SplitHeader::createMainMenu()
             menu->addAction("Reload subscriber emotes",
                             subSeq.isEmpty() ? bothSeq : subSeq, this,
                             &SplitHeader::reloadSubscriberEmotes);
-            menu->addAction("Reload 7TV cosmetics", this, [this] {
-                const auto channel = this->split_->getChannel();
-                // The people who talked most recently, newest first
-                std::vector<std::pair<QString, QString>> users;
-                QSet<QString> seen;
-                const auto messages = channel->getMessageSnapshot();
-                for (auto it = messages.rbegin();
-                     it != messages.rend() && users.size() < 80; ++it)
-                {
-                    const auto &m = *it;
-                    if (m->userID.isEmpty() || m->loginName.isEmpty() ||
-                        seen.contains(m->userID))
-                    {
-                        continue;
-                    }
-                    seen.insert(m->userID);
-                    users.emplace_back(m->userID, m->loginName);
-                }
-                getApp()->getSeventvPaints()->reload(users);
-                channel->addSystemMessage(
-                    QStringLiteral("Reloading 7TV paints and badges for %1 "
-                                   "people in this chat...")
-                        .arg(users.size()));
-            });
         }
     }
+    menu->addAction(
+        "Reload badges and paints",
+        h->getDisplaySequence(HotkeyCategory::Split, "reloadBadgesAndPaints"),
+        this, [this] {
+            reloadBadgesAndPaints(this->split_->getChannel());
+        });
 
     if ((twitchChannel || kickChannel || youtubeChannel ||
          selected->isTikTokChannel()) &&

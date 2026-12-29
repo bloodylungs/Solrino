@@ -83,6 +83,11 @@ bool isValidVanitySlotKey(const QString &value)
         QStringLiteral("bh"), QStringLiteral("mo"), QStringLiteral("sn"),
         QStringLiteral("jt"), QStringLiteral("cl"), QStringLiteral("li"),
         QStringLiteral("cs"), QStringLiteral("dc"), QStringLiteral("ct"),
+        QStringLiteral("sa"), QStringLiteral("md"),
+        QStringLiteral("pb"), QStringLiteral("pe"), QStringLiteral("uc"),
+        QStringLiteral("bc"), QStringLiteral("en"), QStringLiteral("7o"),
+        QStringLiteral("fo"), QStringLiteral("tg"),
+        QStringLiteral("bo"), QStringLiteral("tw"), QStringLiteral("cx"), QStringLiteral("cy"), QStringLiteral("el"),
     };
     return slots.contains(value);
 }
@@ -216,6 +221,7 @@ bool hasSolrinoArtwork(const QString &id)
         u"nebula"_s,
         u"founder_square"_s,
         u"number_one_donor_square"_s,
+        u"valentines_2027_square"_s,
     };
     return badges.contains(id);
 }
@@ -717,7 +723,22 @@ MoltorinoVanityLayout normalizeLayout(MoltorinoVanityLayout layout)
           std::pair{QStringLiteral("li"), QStringLiteral("cl")},
           std::pair{QStringLiteral("cs"), QStringLiteral("li")},
           std::pair{QStringLiteral("dc"), QStringLiteral("cs")},
-          std::pair{QStringLiteral("ct"), QStringLiteral("dc")}})
+          std::pair{QStringLiteral("ct"), QStringLiteral("dc")},
+          std::pair{QStringLiteral("sa"), QStringLiteral("ct")},
+          std::pair{QStringLiteral("md"), QStringLiteral("sa")},
+          std::pair{QStringLiteral("pb"), QStringLiteral("md")},
+          std::pair{QStringLiteral("pe"), QStringLiteral("pb")},
+          std::pair{QStringLiteral("uc"), QStringLiteral("pe")},
+          std::pair{QStringLiteral("bc"), QStringLiteral("uc")},
+          std::pair{QStringLiteral("en"), QStringLiteral("bc")},
+          std::pair{QStringLiteral("7o"), QStringLiteral("en")},
+          std::pair{QStringLiteral("fo"), QStringLiteral("7o")},
+          std::pair{QStringLiteral("tg"), QStringLiteral("fo")},
+          std::pair{QStringLiteral("bo"), QStringLiteral("tg")},
+          std::pair{QStringLiteral("tw"), QStringLiteral("bo")},
+          std::pair{QStringLiteral("cx"), QStringLiteral("tw")},
+          std::pair{QStringLiteral("cy"), QStringLiteral("cx")},
+          std::pair{QStringLiteral("el"), QStringLiteral("cy")}})
     {
         if (present.insert(key).second)
         {

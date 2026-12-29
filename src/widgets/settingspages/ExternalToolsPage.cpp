@@ -234,8 +234,7 @@ void ExternalToolsPage::initLayout(GeneralPageView &layout)
         layout.addDescription(
             "You can set custom host for uploading images, like imgur.com or "
             "s-ul.eu.<br>Check " +
-            formatRichNamedLink("https://chatterino.com/help/image-uploader",
-                                "this guide") +
+            formatRichNamedLink("https://solrino.lol/upload", "this guide") +
             " for help.");
 
         SettingWidget::checkbox("Enable image uploader", s.imageUploaderEnabled)

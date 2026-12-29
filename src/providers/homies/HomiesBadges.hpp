@@ -56,6 +56,8 @@ public:
     ~HomiesBadges() override;
 
     void startLoading();
+    /// Asks for the list again now, for "Reload badges and paints"
+    void reload();
     void loadHomiesBadges();
 
     std::array<EmotePtr, 3> getBadges(const QString &userId) const;
