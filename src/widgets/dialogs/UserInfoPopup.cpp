@@ -155,6 +155,8 @@ namespace {
 
 /// How tall the Badges page gets: the card grows to make room for it.
 constexpr int LOGICAL_BADGES_PAGE_HEIGHT = 420;
+/// How tall the recent messages are at least, where the screen has room
+constexpr int LATEST_MESSAGES_HEIGHT = 275;
 
 /// The "open in a new tab" icon: a rounded box, open at the top right, with
 /// an arrow pointing out of it. Drawn rather than shipped as an image so it
@@ -1974,17 +1976,26 @@ void UserInfoPopup::addShortcuts()
         HotkeyCategory::PopupWindow, actions, this);
 }
 
-/// The user's profile banner across the top of the usercard, shown whole:
-/// the strip takes the banner's own shape instead of cropping it. Plain black
-/// at a slim height when there isn't one.
+/// The user's profile banner across the top of the usercard. At the large size
+/// the strip takes the banner's own shape and shows it whole; the smaller ones
+/// show the middle of it. Plain black at a slim height when there isn't one.
 class UsercardBanner : public QWidget
 {
 public:
+    static constexpr int MAX_HEIGHT = 320;
+
     explicit UsercardBanner(QWidget *parent)
         : QWidget(parent)
     {
         this->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        this->setFixedHeight(80);
+        this->setFixedHeight(this->wantedHeight());
+    }
+
+    /// Takes on the size picked in the settings
+    void refreshSize()
+    {
+        this->fitHeight();
+        this->update();
     }
 
     void setPixmap(QPixmap pixmap)
@@ -1992,6 +2003,29 @@ public:
         this->pixmap_ = std::move(pixmap);
         this->fitHeight();
         this->update();
+    }
+
+    /// Keeps the banner at most this tall. 0 leaves it out.
+    void setHeightLimit(int limit)
+    {
+        this->heightLimit_ = limit;
+        this->fitHeight();
+    }
+
+    /// How tall the banner is when there's room for it
+    int wantedHeight() const
+    {
+        const qreal part = sizePart();
+        if (this->pixmap_.isNull() || this->pixmap_.width() <= 0)
+        {
+            return int(std::lround(80 * part));
+        }
+        // Twitch banners are about 5 wide for every 2 tall
+        const auto height = std::lround(qreal(this->width()) *
+                                        this->pixmap_.height() /
+                                        this->pixmap_.width());
+        return int(
+            std::lround(std::clamp(int(height), 60, MAX_HEIGHT) * part));
     }
 
     // Never makes the card wider than its other content
@@ -2022,9 +2056,11 @@ protected:
         painter.fillRect(this->rect(), Qt::black);
         if (!this->pixmap_.isNull())
         {
-            // The whole banner, fitted inside; any spare room stays black
-            const auto size = this->pixmap_.size().scaled(this->size(),
-                                                          Qt::KeepAspectRatio);
+            // Large fits the whole banner inside, and any spare room stays
+            // black. The smaller sizes fill the strip with its middle
+            const auto size = this->pixmap_.size().scaled(
+                this->size(), sizePart() < 1 ? Qt::KeepAspectRatioByExpanding
+                                             : Qt::KeepAspectRatio);
             QRect target(QPoint(0, 0), size);
             target.moveCenter(this->rect().center());
             painter.drawPixmap(target, this->pixmap_);
@@ -2032,17 +2068,20 @@ protected:
     }
 
 private:
+    /// How much of the banner's full height the picked size keeps
+    static qreal sizePart()
+    {
+        const QString size = getSettings()->solrinoUsercardBannerSize;
+        if (size == QStringLiteral("large"))
+        {
+            return 1.0;
+        }
+        return size == QStringLiteral("medium") ? 0.7 : 0.45;
+    }
+
     void fitHeight()
     {
-        int height = 80;
-        if (!this->pixmap_.isNull() && this->pixmap_.width() > 0)
-        {
-            // Twitch banners are about 5 wide for every 2 tall
-            height = int(std::lround(qreal(this->width()) *
-                                     this->pixmap_.height() /
-                                     this->pixmap_.width()));
-            height = std::clamp(height, 60, 320);
-        }
+        const int height = std::min(this->wantedHeight(), this->heightLimit_);
         if (height != this->height())
         {
             this->setFixedHeight(height);
@@ -2050,6 +2089,7 @@ private:
     }
 
     QPixmap pixmap_;
+    int heightLimit_ = MAX_HEIGHT;
 };
 
 UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
@@ -2082,6 +2122,12 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
     layout->addWidget(this->banner_);
     // It can be turned off, which makes the card much shorter
     this->banner_->setVisible(getSettings()->solrinoUsercardBanner);
+    getSettings()->solrinoUsercardBannerSize.connect(
+        [this] {
+            this->banner_->refreshSize();
+            this->refitToContent();
+        },
+        this->signalHolder_, false);
 
     // first line
     auto head = layout.emplace<QHBoxLayout>().withoutMargin();
@@ -2795,7 +2841,7 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             new ChannelView(this, this->split_, ChannelView::Context::UserCard,
                             sanitizeScrollbackLimit(
                                 getSettings()->scrollbackUsercardLimit.getValue()));
-        this->ui_.latestMessages->setMinimumSize(430, 275);
+        this->ui_.latestMessages->setMinimumSize(430, LATEST_MESSAGES_HEIGHT);
         this->ui_.latestMessages->setSizePolicy(QSizePolicy::Expanding,
                                                 QSizePolicy::Expanding);
 
@@ -3054,6 +3100,12 @@ bool UserInfoPopup::event(QEvent *event)
     if (event->type() == QEvent::LayoutRequest)
     {
         const bool result = DraggablePopup::event(event);
+        this->settledCut_ = this->cut_;
+        if (this->cut_ == 0)
+        {
+            this->naturalPageHeight_ =
+                this->ui_.activityStack->minimumSizeHint().height();
+        }
         // Something in the card grew (a row loaded in, the badge row wrapped).
         // The window's minimum is set by hand, so the layout can't grow it
         // itself and the bottom of the message list would be cut off.
@@ -4265,6 +4317,56 @@ void UserInfoPopup::refitToContent()
         this->applyPopupSize(
             this->sizeHint().expandedTo(this->minimumSizeHint()));
     });
+}
+
+QSize UserInfoPopup::fitToScreen(QSize suggestedSize, QSize available)
+{
+    if (this->banner_ == nullptr || this->ui_.latestMessages == nullptr)
+    {
+        return suggestedSize;
+    }
+
+    // The layout only knows about a smaller banner or list once it has run, so
+    // what it asks for goes with what was taken away by then
+    const int full = this->minimumSizeHint().height() + this->settledCut_;
+    int over = std::max(full - available.height(), 0);
+    int bannerLimit = UsercardBanner::MAX_HEIGHT;
+    int page = this->naturalPageHeight_;
+    const int bannerHeight =
+        this->banner_->isHidden() ? 0 : this->banner_->wantedHeight();
+
+    // First a shorter message list, then a smaller banner, then no banner
+    const auto shortenPage = [&](int least) {
+        const int shorter = std::max(page - over, std::min(page, least));
+        over -= page - shorter;
+        page = shorter;
+    };
+    shortenPage(170);
+    if (over > 0 && bannerHeight > 0)
+    {
+        bannerLimit = bannerHeight - over >= 48 ? bannerHeight - over : 0;
+        over = std::max(over - (bannerHeight - bannerLimit), 0);
+    }
+    shortenPage(60);
+
+    const bool shorterPage = page < this->naturalPageHeight_;
+    const int loadMore = this->ui_.loadMoreMessages->isHidden()
+                             ? 0
+                             : this->ui_.loadMoreMessages->sizeHint().height();
+    this->ui_.latestMessages->setMinimumHeight(
+        shorterPage
+            ? std::clamp(page - loadMore, 1, LATEST_MESSAGES_HEIGHT)
+            : LATEST_MESSAGES_HEIGHT);
+    this->ui_.activityStack->setMinimumHeight(shorterPage ? page : 0);
+    this->banner_->setHeightLimit(bannerLimit);
+
+    this->cut_ = this->naturalPageHeight_ - page +
+                 std::max(bannerHeight - bannerLimit, 0);
+    if (this->cut_ == 0)
+    {
+        return suggestedSize;
+    }
+    return suggestedSize.expandedTo({0, full - this->cut_});
 }
 
 void UserInfoPopup::refreshBadgeCountStyle()

@@ -3925,8 +3925,10 @@ MessagePtrMut MessageBuilder::withFreshBadges(const MessagePtr &old,
 {
     if (old == nullptr || old->userID.isEmpty() ||
         old->flags.hasAny({MessageFlag::System, MessageFlag::Timeout,
-                           MessageFlag::Whisper}))
+                           MessageFlag::Whisper, MessageFlag::AutoMod}))
     {
+        // Held messages carry the sender's ID, but the first name in them is
+        // "AutoMod:", so the sender's badges would land next to that
         return nullptr;
     }
 

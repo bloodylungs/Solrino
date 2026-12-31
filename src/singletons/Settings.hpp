@@ -407,7 +407,9 @@ public:
     BoolSetting showBadgesFfzAp = {"/appearance/badges/ffzap", true};
     BoolSetting showBadgesBluzyrino = {"/appearance/badges/bluzyrino", true};
     BoolSetting showBadgesJilChat = {"/appearance/badges/jilchat", true};
-    BoolSetting showBadgesWydios = {"/appearance/badges/wydios", false}; // False because it's my self-project that not many users use
+    // Was off under its old name, "wydios", when everyone in chat was looked up
+    // one by one. Now there's one list, which says nothing about who's in chat.
+    BoolSetting showBadgesWydios = {"/appearance/badges/wydiosList", true};
     BoolSetting showBadgesBadgeHQ = {"/appearance/badges/badgehq", true};
     BoolSetting showBadgesStreamNook = {"/appearance/badges/streamnook", true};
     BoolSetting showBadgesJilTV = {"/appearance/badges/jiltv", true};
@@ -1328,6 +1330,9 @@ public:
                                            false};
     // The banner picture at the top of user cards
     BoolSetting solrinoUsercardBanner{"/solrino/usercardBanner", true};
+    // How tall it is: "small", "medium" or "large" (the whole picture)
+    QStringSetting solrinoUsercardBannerSize{"/solrino/usercardBannerSize",
+                                             "small"};
     /// "", "rainbow" or "random": new Twitch name color on every message
     QStringSetting solrinoNameColorEveryMessage{
         "/solrino/nameColorEveryMessage", ""};

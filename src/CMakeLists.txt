@@ -524,6 +524,8 @@ set(SOURCE_FILES
         providers/kick/ws/KickWebSocketCommon.cpp
         providers/kick/ws/KickWebSocketCommon.hpp
         providers/kick/ws/KickWebSocketManager.hpp
+        providers/links/ImgurLinkResolver.cpp
+        providers/links/ImgurLinkResolver.hpp
         providers/links/LinkInfo.cpp
         providers/links/LinkInfo.hpp
         providers/links/LinkResolver.cpp

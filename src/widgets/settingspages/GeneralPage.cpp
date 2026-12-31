@@ -204,6 +204,14 @@ void GeneralPage::initLayout(GeneralPageView &layout)
         ->setTooltip("Show the person's Twitch banner at the top of their "
                      "user card. Turn it off for a much shorter card.")
         ->addTo(layout);
+    SettingWidget::dropdown("Banner size on user cards",
+                            s.solrinoUsercardBannerSize,
+                            {{"Small", "small"},
+                             {"Medium", "medium"},
+                             {"Large", "large"}})
+        ->setTooltip("How tall the banner on user cards is. Large shows the "
+                     "whole picture, the others show the middle of it.")
+        ->addTo(layout);
     SettingWidget::checkbox("Keep tab groups closed when switching tabs",
                             s.solrinoKeepGroupsCollapsed)
         ->setTooltip("Switching to a tab inside a closed group leaves the "

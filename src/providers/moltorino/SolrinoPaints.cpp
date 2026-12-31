@@ -2564,6 +2564,16 @@ std::vector<std::shared_ptr<SolrinoPaint>> buildCatalog()
         .fillName = true,
         .onlyFor = u"1276765030"_s,
     });
+    styles.push_back({
+        .id = u"wtwfrxsty"_s,
+        .name = u"wtwfrxsty"_s,
+        .description = u"Cut stone cracking open over blue and light blue. Made for wtwFrxsty."_s,
+        .animated = true,
+        .shadows = {outline, glow("#8c1e78ff", 4)},
+        .image = u":/paints/wtwfrxsty.webp"_s,
+        .fillName = true,
+        .onlyFor = u"842656124"_s,
+    });
 
     std::vector<std::shared_ptr<SolrinoPaint>> catalog;
     for (auto &style : styles)

@@ -95,6 +95,10 @@ private:
                                  uint64_t generation);
 
     void clearConnections();
+    /// Twitch refused a request although the login may be fine: usually the
+    /// user isn't a mod in that channel anymore, or is banned there
+    void requestForbidden(const SubscriptionRequest &request,
+                          uint64_t generation);
     void checkModeratorAccess(const SubscriptionRequest &request,
                               uint64_t generation);
 

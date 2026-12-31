@@ -21,6 +21,10 @@
 #include <algorithm>
 #include <chrono>
 
+#ifdef USEWINSDK
+#    include <Windows.h>
+#endif
+
 namespace chatterino {
 
 namespace {
@@ -193,20 +197,31 @@ void DraggablePopup::applyPopupSize(QSize suggestedSize)
     {
         return;
     }
+    if (this->inSizeMove_)
+    {
+        this->suggestedSize_ = suggestedSize / this->scale();
+        this->sizePending_ = true;
+        return;
+    }
     const QScopedValueRollback guard(this->applyingSize_, true);
-    this->suggestedSize_ = suggestedSize / this->scale();
-    auto minimum = this->defaultSize_.isValid()
-                       ? this->defaultSize_ * this->scale()
-                       : suggestedSize;
-    auto wanted = this->preferredSize(suggestedSize).expandedTo(minimum);
+    QSize available;
     if (auto *screen = this->screen())
     {
         const auto frame = (this->frameGeometry().size() - this->size())
                                .expandedTo(QSize(0, 0));
         const int margin = 8;
-        const auto available = (screen->availableGeometry().size() - frame -
-                                QSize(margin, margin) * 2)
-                                   .expandedTo(QSize(1, 1));
+        available = (screen->availableGeometry().size() - frame -
+                     QSize(margin, margin) * 2)
+                        .expandedTo(QSize(1, 1));
+        suggestedSize = this->fitToScreen(suggestedSize, available);
+    }
+    this->suggestedSize_ = suggestedSize / this->scale();
+    auto minimum = this->defaultSize_.isValid()
+                       ? this->defaultSize_ * this->scale()
+                       : suggestedSize;
+    auto wanted = this->preferredSize(suggestedSize).expandedTo(minimum);
+    if (available.isValid())
+    {
         minimum = minimum.boundedTo(available);
         wanted = wanted.boundedTo(available);
     }
@@ -252,6 +267,89 @@ void DraggablePopup::applyPopupSize(QSize suggestedSize)
     }
 }
 
+QSize DraggablePopup::fitToScreen(QSize suggestedSize, QSize /*available*/)
+{
+    return suggestedSize;
+}
+
+void DraggablePopup::refitAfterScreenChange()
+{
+    if (this->inSizeMove_ || !this->screenChanged_)
+    {
+        return;
+    }
+    const auto previousSize = this->size();
+    this->applyPopupSize(this->suggestedSize_ * this->scale());
+#ifdef USEWINSDK
+    // The size Windows gave the window for the new screen's scaling can differ
+    // from the one it was given here, which leaves a part that's never painted
+    if (this->isVisible() && this->windowHandle())
+    {
+        auto *hwnd = reinterpret_cast<HWND>(this->winId());
+        RECT client{};
+        ::GetClientRect(hwnd, &client);
+        const auto dpr = this->windowHandle()->devicePixelRatio();
+        const int width = qRound(this->width() * dpr);
+        const int height = qRound(this->height() * dpr);
+        const int dx = width - int(client.right - client.left);
+        const int dy = height - int(client.bottom - client.top);
+        if (std::abs(dx) > 1 || std::abs(dy) > 1)
+        {
+            RECT window{};
+            ::GetWindowRect(hwnd, &window);
+            ::SetWindowPos(hwnd, nullptr, 0, 0,
+                           window.right - window.left + dx,
+                           window.bottom - window.top + dy,
+                           SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+#endif
+    this->screenChanged_ = false;
+    if (this->isVisible() && this->size() != previousSize)
+    {
+        this->moveTo(this->pos(), widgets::BoundsChecking::DesiredPosition);
+    }
+    this->positionSizeGrip();
+    this->update();
+    for (auto *child : this->findChildren<QWidget *>())
+    {
+        child->update();
+    }
+}
+
+bool DraggablePopup::nativeEvent(const QByteArray &eventType, void *message,
+                                 qintptr *result)
+{
+#ifdef USEWINSDK
+    switch (static_cast<MSG *>(message)->message)
+    {
+        case WM_ENTERSIZEMOVE:
+            this->inSizeMove_ = true;
+            break;
+        case WM_DPICHANGED:
+            this->screenChanged_ = true;
+            QTimer::singleShot(0, this, [this] {
+                this->refitAfterScreenChange();
+            });
+            break;
+        case WM_EXITSIZEMOVE:
+            this->inSizeMove_ = false;
+            QTimer::singleShot(0, this, [this] {
+                if (this->sizePending_ && !this->screenChanged_)
+                {
+                    this->applyPopupSize(this->suggestedSize_ * this->scale());
+                }
+                this->sizePending_ = false;
+                this->refitAfterScreenChange();
+            });
+            break;
+        default:
+            break;
+    }
+#endif
+    return BaseWindow::nativeEvent(eventType, message, result);
+}
+
 void DraggablePopup::positionSizeGrip()
 {
     if (this->sizeGrip_)
@@ -271,7 +369,7 @@ void DraggablePopup::resizeEvent(QResizeEvent *event)
     BaseWindow::resizeEvent(event);
     this->positionSizeGrip();
     if (this->sizeSetting_ && this->resizeEnabled() && this->isVisible() &&
-        !this->applyingSize_ && !this->isMaximized() && !this->isMinimized() &&
+        !this->applyingSize_ && !this->screenChanged_ && !this->isMaximized() && !this->isMinimized() &&
         !this->isFullScreen() && (this->resizing_ || event->spontaneous()))
     {
         this->customSize_ = this->size() / this->scale();
@@ -339,14 +437,9 @@ bool DraggablePopup::event(QEvent *event)
     }
     if (this->sizeSetting_ && event->type() == QEvent::ScreenChangeInternal)
     {
+        this->screenChanged_ = true;
         QTimer::singleShot(0, this, [this] {
-            const auto previousSize = this->size();
-            this->applyPopupSize(this->suggestedSize_ * this->scale());
-            if (this->isVisible() && this->size() != previousSize)
-            {
-                this->moveTo(this->pos(),
-                             widgets::BoundsChecking::DesiredPosition);
-            }
+            this->refitAfterScreenChange();
         });
     }
     return handled;

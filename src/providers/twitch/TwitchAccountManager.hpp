@@ -11,6 +11,7 @@
 #include "util/RapidJsonSerializeQString.hpp"
 
 #include <pajlada/signals/signal.hpp>
+#include <QElapsedTimer>
 #include <QString>
 #include <QTimer>
 
@@ -85,7 +86,7 @@ private:
     QTimer validationTimer_;
     int validationGeneration_ = 0;
     bool validationInFlight_ = false;
-    bool eventSubAuthFailed_ = false;
+    QElapsedTimer lastEventSubValidation_;
     QString lastValidationWarning_;
 
     std::shared_ptr<TwitchAccount> currentUser_;

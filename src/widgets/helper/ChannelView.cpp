@@ -878,10 +878,30 @@ MessagePtrMut makeTranslatedMessage(const MessagePtr &message,
     translated->searchText = sourceMessage->searchText + QStringLiteral(" ") +
                              translatedText;
 
-    const auto contentStart = std::ranges::find_if(
-        sourceMessage->elements, [&](const auto &element) {
-            return isTranslatableContentElement(*element, *sourceMessage);
-        });
+    // Lines above the message, like "First time chatter", are text too. What
+    // was said only starts after the name.
+    auto afterName = sourceMessage->elements.begin();
+    if (const auto name = std::ranges::find_if(
+            sourceMessage->elements,
+            [&](const auto &element) {
+                return element->getFlags().has(MessageElementFlag::Username) &&
+                       element->getLink().type == Link::UserInfo;
+            });
+        name != sourceMessage->elements.end())
+    {
+        afterName = std::next(name);
+    }
+    const auto isContent = [&](const auto &element) {
+        return !element->getFlags().has(
+                   MessageElementFlag::FirstMessageHeader) &&
+               isTranslatableContentElement(*element, *sourceMessage);
+    };
+    auto contentStart = std::find_if(
+        afterName, sourceMessage->elements.end(), isContent);
+    if (contentStart == sourceMessage->elements.end())
+    {
+        contentStart = std::ranges::find_if(sourceMessage->elements, isContent);
+    }
     if (contentStart == sourceMessage->elements.end())
     {
         return nullptr;

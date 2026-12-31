@@ -8,6 +8,7 @@
 #include "common/network/NetworkRequest.hpp"
 #include "common/network/NetworkResult.hpp"
 #include "common/QLogging.hpp"
+#include "providers/links/ImgurLinkResolver.hpp"
 #include "providers/links/LinkInfo.hpp"
 #include "providers/links/TikTokLinkResolver.hpp"
 #include "singletons/Settings.hpp"
@@ -202,6 +203,37 @@ void resolveGenericLink(LinkInfo *info)
         .execute();
 }
 
+// The link resolver knows few Imgur links, and the pictures it gives for those
+// don't load, so Imgur is asked itself
+void resolveImgurLink(LinkInfo *info, const imgur::LinkTarget &target)
+{
+    NetworkRequest(target.page)
+        .caller(info)
+        .timeout(8000)
+        .maximumResponseSize(1024 * 1024)
+        .onSuccess([info, target](const NetworkResult &result) {
+            const auto preview = imgur::parsePage(result.getData());
+            // Pages like imgur.com/upload look like a picture's
+            if (!preview &&
+                !info->originalUrl().contains(u"i.imgur.com",
+                                              Qt::CaseInsensitive))
+            {
+                resolveGenericLink(info);
+                return;
+            }
+            info->setThumbnail(Image::fromUrl(
+                {preview ? preview->thumbnailUrl : target.thumbnailUrl}));
+            info->setTooltip(imgur::makeTooltip(
+                info->originalUrl(), preview ? preview->title : QString{}));
+            info->setState(LinkInfo::State::Resolved);
+        })
+        .onError([info](const NetworkResult & /*result*/) {
+            // Imgur doesn't answer in some countries
+            resolveGenericLink(info);
+        })
+        .execute();
+}
+
 }
 
 void LinkResolver::resolve(LinkInfo *info)
@@ -225,6 +257,15 @@ void LinkResolver::resolve(LinkInfo *info)
     info->setState(State::Loading);
 
     const auto originalUrl = info->originalUrl();
+    if (originalUrl.contains(QStringLiteral("imgur.com"), Qt::CaseInsensitive))
+    {
+        if (const auto target =
+                imgur::parseLink(QUrl::fromUserInput(originalUrl)))
+        {
+            resolveImgurLink(info, *target);
+            return;
+        }
+    }
     if (!originalUrl.contains(QStringLiteral("tiktok.com"),
                               Qt::CaseInsensitive))
     {

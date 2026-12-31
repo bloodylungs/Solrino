@@ -69,10 +69,19 @@ void TwitchAccountManager::validateCurrentAccount(const QString &eventSubUserID)
     {
         return;
     }
-    this->eventSubAuthFailed_ |= !eventSubUserID.isEmpty();
     if (this->validationInFlight_)
     {
         return;
+    }
+    if (!eventSubUserID.isEmpty())
+    {
+        // Many channels can be refused at once, and the login is the same
+        if (this->lastEventSubValidation_.isValid() &&
+            this->lastEventSubValidation_.elapsed() < 5 * 60 * 1000)
+        {
+            return;
+        }
+        this->lastEventSubValidation_.start();
     }
     this->validationInFlight_ = true;
     const auto generation = ++this->validationGeneration_;
@@ -128,14 +137,9 @@ void TwitchAccountManager::validateCurrentAccount(const QString &eventSubUserID)
             {
                 this->showAccountWarning(missing, missing);
             }
-            else if (this->eventSubAuthFailed_)
-            {
-                this->showAccountWarning(
-                    u"Twitch could not reconnect some moderation updates for "
-                    u"%1. Your login is valid."_s.arg(account->getUserName()));
-            }
             else
             {
+                // Twitch refusing updates for a channel isn't about the login
                 this->lastValidationWarning_.clear();
             }
         })
@@ -154,19 +158,11 @@ void TwitchAccountManager::validateCurrentAccount(const QString &eventSubUserID)
                     u"Add your account again to log in."_s.arg(
                         account->getUserName()));
             }
-            else if (this->eventSubAuthFailed_)
-            {
-                this->showAccountWarning(
-                    u"Twitch denied access to some live updates for %1. "
-                    u"Couldn't check your login. AutoMod and moderation "
-                    u"updates may stop working."_s.arg(account->getUserName()));
-            }
         })
         .finally([this, generation] {
             if (generation == this->validationGeneration_)
             {
                 this->validationInFlight_ = false;
-                this->eventSubAuthFailed_ = false;
             }
         })
         .execute();
@@ -284,7 +280,7 @@ TwitchAccountManager::TwitchAccountManager()
     std::ignore = this->currentUserChanged.connect([this] {
         ++this->validationGeneration_;
         this->validationInFlight_ = false;
-        this->eventSubAuthFailed_ = false;
+        this->lastEventSubValidation_.invalidate();
         this->lastValidationWarning_.clear();
         auto currentUser = this->getCurrent();
         currentUser->loadBlocks();

@@ -29,6 +29,7 @@
 #include <QDateTime>
 #include <QUrlQuery>
 #include <algorithm>
+#include <unordered_set>
 #include <memory>
 #include <utility>
 
@@ -455,6 +456,82 @@ void Controller::subscriptionRevoked(const QString &subscriptionID,
     }
 }
 
+void Controller::requestForbidden(const SubscriptionRequest &request,
+                                  uint64_t generation)
+{
+    QString channelID;
+    bool forModerators = false;
+    for (const auto &[key, value] : request.conditions)
+    {
+        if (key == "broadcaster_user_id")
+            channelID = value;
+        else if (key == "moderator_user_id")
+            forModerators = true;
+    }
+    if (!forModerators)
+    {
+        return;
+    }
+
+    bool alreadyRetried = false;
+    {
+        std::lock_guard lock(this->subscriptionsMutex);
+        auto it = this->subscriptions.find(request);
+        if (this->quitting || it == this->subscriptions.end() ||
+            it->second.generation != generation ||
+            it->second.state != Subscription::State::Failed)
+        {
+            return;
+        }
+        alreadyRetried = it->second.moderatorRecoveryAttempted;
+        // A channel has several of these, and one check is enough for them all
+        const bool alreadyChecking =
+            !alreadyRetried &&
+            std::ranges::any_of(this->subscriptions, [&](const auto &entry) {
+                return entry.first.ownerTwitchUserID ==
+                           request.ownerTwitchUserID &&
+                       entry.second.state == Subscription::State::Failed &&
+                       entry.second.revocationStatus == "moderator_removed" &&
+                       !entry.second.moderatorRecoveryAttempted &&
+                       std::ranges::any_of(
+                           entry.first.conditions, [&](const auto &condition) {
+                               return condition.first ==
+                                          "broadcaster_user_id" &&
+                                      condition.second == channelID;
+                           });
+            });
+        it->second.revocationStatus = "moderator_removed";
+        if (alreadyChecking)
+        {
+            return;
+        }
+    }
+
+    postToThread([this, alive = this->alive, request, generation, channelID,
+                  alreadyRetried] {
+        auto *app = tryGetApp();
+        if (!*alive || !app || isAppAboutToQuit())
+        {
+            return;
+        }
+        if (!alreadyRetried)
+        {
+            this->checkModeratorAccess(request, generation);
+            return;
+        }
+
+        // They are a mod there, and Twitch still says no
+        static std::unordered_set<QString> warned;
+        auto channel = app->getTwitch()->getChannelOrEmptyByID(channelID);
+        if (!channel->isEmpty() && warned.insert(channelID).second)
+        {
+            channel->addSystemMessage(
+                "Twitch isn't sending some AutoMod and mod updates for this "
+                "channel right now. Your login is fine.");
+        }
+    });
+}
+
 void Controller::checkModeratorAccess(const SubscriptionRequest &request,
                                       uint64_t generation)
 {
@@ -526,8 +603,11 @@ void Controller::checkModeratorAccess(const SubscriptionRequest &request,
                     });
             }
         }
-        channel->setKnownModeratorStatus(account->getUserName(), moderator,
-                                         checkedAt);
+        if (!channel->isBroadcaster())
+        {
+            channel->setKnownModeratorStatus(account->getUserName(), moderator,
+                                             checkedAt);
+        }
     };
     QUrl url(QStringLiteral("https://api.twitch.tv/helix/chat/chatters"));
     QUrlQuery query;
@@ -769,6 +849,10 @@ void Controller::subscribe(const SubscriptionRequest &request,
                     else
                     {
                         this->markRequestFailed(request, generation);
+                        if (wanted && error == Error::Forbidden)
+                        {
+                            this->requestForbidden(request, generation);
+                        }
                     }
                 });
             });

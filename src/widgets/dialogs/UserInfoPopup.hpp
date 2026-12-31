@@ -121,8 +121,15 @@ private:
     int heightWithBadges_ = 0;
     void refreshBadgeCountStyle();
     void refitToContent();
+    /// Screens that are too short get a smaller banner and message list
+    QSize fitToScreen(QSize suggestedSize, QSize available) override;
     bool refitPending_ = false;
     QSize lastRefitMinimum_;
+    /// How much shorter the card was made to fit its screen, and how much of
+    /// that the layout has taken in
+    int cut_ = 0;
+    int settledCut_ = 0;
+    int naturalPageHeight_ = 275;
     bool usercardActionAvailable() const;
     void openPlatformUsercard();
     bool moderatorCommentsActionAvailable() const;
